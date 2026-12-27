@@ -295,12 +295,24 @@ fn invalid_window_and_policy_are_rejected_at_build() {
         .build();
     assert!(matches!(empty_policy, Err(ConfigError::EmptyPolicyName)));
 
+    for name in ["not\nstructured", "\x1f", "\x7f", "é"] {
+        let policy = FixedWindow::new(TestStore, 1, Duration::from_secs(1)).expect("valid fixed-window policy");
+        let invalid_policy = RateLimitLayer::builder(StaticKey)
+            .policy_name(name)
+            .with_policy(policy)
+            .build();
+        assert!(
+            matches!(invalid_policy, Err(ConfigError::InvalidPolicyName)),
+            "{name:?}"
+        );
+    }
+
     let policy = FixedWindow::new(TestStore, 1, Duration::from_secs(1)).expect("valid fixed-window policy");
-    let invalid_policy = RateLimitLayer::builder(StaticKey)
-        .policy_name("not\nstructured")
+    let _layer = RateLimitLayer::builder(StaticKey)
+        .policy_name(" ")
         .with_policy(policy)
-        .build();
-    assert!(matches!(invalid_policy, Err(ConfigError::InvalidPolicyName)));
+        .build()
+        .expect("a space is printable ASCII");
 }
 
 #[test]

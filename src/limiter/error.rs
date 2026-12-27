@@ -31,8 +31,7 @@ pub enum ConfigError {
     /// The policy identifier is invalid.
     #[error("empty policy name")]
     EmptyPolicyName,
-    /// The policy identifier contains bytes that cannot be represented as an HTTP Structured
-    /// Fields string.
+    /// The policy identifier contains bytes outside printable ASCII (space through `~`).
     #[error("policy name must contain only visible ASCII characters")]
     InvalidPolicyName,
 }

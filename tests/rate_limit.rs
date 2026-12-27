@@ -811,15 +811,15 @@ fn blocked_fixed_window_response_has_rate_fields_and_retry_after() {
 fn draft11_policy_names_escape_structured_string_delimiters() {
     let policy = FixedWindow::new(FakeStore::default(), 1, Duration::from_secs(60)).expect("valid policy");
     let mut service = RateLimitLayer::builder(StaticKey("caller"))
-        .policy_name("a\"\\b")
+        .policy_name(" a\"\\b~")
         .with_policy(policy)
         .build()
         .expect("valid layer")
         .layer(OkService::default());
 
     let response = call_service(&mut service, request()).expect("allowed response");
-    assert_header(&response, "RateLimit-Policy", "\"a\\\"\\\\b\";q=1;w=60");
-    assert_header(&response, "RateLimit", "\"a\\\"\\\\b\";r=0;t=60");
+    assert_header(&response, "RateLimit-Policy", "\" a\\\"\\\\b~\";q=1;w=60");
+    assert_header(&response, "RateLimit", "\" a\\\"\\\\b~\";r=0;t=60");
 }
 
 #[test]
