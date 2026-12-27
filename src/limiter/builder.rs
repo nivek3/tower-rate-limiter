@@ -48,7 +48,7 @@ impl<K> RateLimitBuilder<K> {
             policy: (),
             response_factory: DefaultResponseFactory,
             config: RateLimitConfig {
-                policy_name: String::from("default-policy"),
+                policy_name: Arc::from("default-policy"),
                 key_encoder: None,
                 skip_predicate: None,
                 policy_failure_mode: PolicyFailureMode::default(),
@@ -96,7 +96,7 @@ impl<K, P, F> RateLimitBuilder<K, P, F> {
     /// Set the stable Policy identifier used in the scoped Client Key and response metadata.
     /// Names must be nonempty printable ASCII (space through `~`, inclusive).
     pub fn policy_name(mut self, policy_name: impl Into<String>) -> Self {
-        self.config.policy_name = policy_name.into();
+        self.config.policy_name = Arc::from(policy_name.into());
         self
     }
 
@@ -178,7 +178,7 @@ where
 
 /// Immutable configuration shared by every Service produced from a Layer.
 pub(crate) struct RateLimitConfig {
-    pub(crate) policy_name: String,
+    pub(crate) policy_name: Arc<str>,
     pub(crate) key_encoder: Option<KeyEncoder>,
     pub(crate) skip_predicate: Option<SkipPredicate>,
     pub(crate) policy_failure_mode: PolicyFailureMode,
