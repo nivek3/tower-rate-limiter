@@ -4,6 +4,7 @@ use std::{fmt, future::Future, pin::Pin, sync::LazyLock, time::Duration};
 
 use redis::{Script, Value, aio::MultiplexedConnection};
 
+use super::format_redis_key;
 use crate::{Decision, GcraQuota, RateLimitError, RateLimitPolicy};
 
 const REDIS_PREFIX: &str = "rl:gcra:";
@@ -75,7 +76,7 @@ impl RedisGcra {
     }
 
     fn redis_key(&self, key: &str) -> String {
-        format_redis_key(self.namespace.as_deref(), key)
+        format_redis_key(self.namespace.as_deref(), REDIS_PREFIX, key)
     }
 }
 
@@ -219,13 +220,6 @@ fn non_negative_duration(value: f64, error: &'static str) -> Result<Duration, Re
     Duration::try_from_secs_f64(value).map_err(|_| RedisGcraError::InvalidReply(error))
 }
 
-fn format_redis_key(namespace: Option<&str>, key: &str) -> String {
-    match namespace.filter(|namespace| !namespace.is_empty()) {
-        Some(namespace) => format!("{namespace}:{REDIS_PREFIX}{key}"),
-        None => format!("{REDIS_PREFIX}{key}"),
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -309,11 +303,21 @@ mod tests {
 
     #[test]
     fn transport_keys_keep_gcra_state_separate() {
-        assert_eq!(format_redis_key(None, "policy:client"), "rl:gcra:policy:client");
         assert_eq!(
-            format_redis_key(Some("tenant"), "policy:client"),
+            format_redis_key(None, REDIS_PREFIX, "policy:client"),
+            "rl:gcra:policy:client"
+        );
+        assert_eq!(
+            format_redis_key(Some("tenant"), REDIS_PREFIX, "policy:client"),
             "tenant:rl:gcra:policy:client"
         );
-        assert_eq!(format_redis_key(Some(""), "policy:client"), "rl:gcra:policy:client");
+        assert_eq!(
+            format_redis_key(Some(""), REDIS_PREFIX, "policy:client"),
+            "rl:gcra:policy:client"
+        );
+        assert_eq!(
+            format_redis_key(Some(" 租户:a "), REDIS_PREFIX, "policy:用户"),
+            " 租户:a :rl:gcra:policy:用户"
+        );
     }
 }
