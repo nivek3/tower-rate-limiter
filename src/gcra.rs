@@ -2,6 +2,7 @@
 
 use std::time::Duration;
 
+const NANOS_PER_MICRO: u128 = Duration::from_micros(1).as_nanos();
 const MAX_WINDOW: Duration = Duration::from_secs(365 * 24 * 60 * 60);
 
 /// Errors returned while validating a static GCRA Quota.
@@ -53,13 +54,8 @@ impl GcraQuota {
             return Err(GcraQuotaError::ZeroBurst);
         }
 
-        let period_nanos = period.as_nanos();
         // Round up so quota quantization itself cannot increase the configured rate.
-        let rate_u128 = u128::from(rate);
-        let emission_micros = period_nanos
-            .checked_add(rate_u128 * 1_000 - 1)
-            .ok_or(GcraQuotaError::WindowTooLarge)?
-            / (rate_u128 * 1_000);
+        let emission_micros = period.as_nanos().div_ceil(u128::from(rate) * NANOS_PER_MICRO);
         let emission_interval =
             Duration::from_micros(u64::try_from(emission_micros).map_err(|_| GcraQuotaError::WindowTooLarge)?);
         let window = emission_interval
@@ -114,5 +110,23 @@ mod tests {
 
         assert_eq!(quota.emission_interval(), Duration::from_micros(333_334));
         assert_eq!(quota.window(), Duration::from_micros(666_668));
+    }
+
+    #[test]
+    fn fractional_nanoseconds_per_request_round_up_to_the_next_microsecond() {
+        for (nanos, micros) in [(2_000, 1), (2_001, 2)] {
+            let quota = GcraQuota::new(2, Duration::from_nanos(nanos), 1).expect("valid quota");
+            assert_eq!(quota.emission_interval(), Duration::from_micros(micros));
+        }
+    }
+
+    #[test]
+    fn window_limit_applies_after_interval_rounding() {
+        let year = Duration::from_secs(31_536_000);
+        let exact = GcraQuota::new(3, year, 3).expect("exactly one year");
+        assert_eq!(exact.window(), year);
+        // Seven rounded intervals exceed one year by one microsecond.
+        assert_eq!(GcraQuota::new(7, year, 7), Err(GcraQuotaError::WindowTooLarge));
+        assert_eq!(GcraQuota::new(1, Duration::MAX, 1), Err(GcraQuotaError::WindowTooLarge));
     }
 }
