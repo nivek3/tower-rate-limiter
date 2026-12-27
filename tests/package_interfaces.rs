@@ -44,6 +44,54 @@ impl FixedWindowStore for TestStore {
 }
 
 #[test]
+fn fixed_window_maps_store_results_to_exact_decisions() {
+    use tower_rate_limiter::Decision;
+
+    #[derive(Clone)]
+    struct Store(Result<FixedWindowUsage, RateLimitError>);
+
+    impl FixedWindowStore for Store {
+        type Future = Ready<Result<FixedWindowUsage, RateLimitError>>;
+
+        fn increment(&self, _: &str, _: Duration) -> Self::Future {
+            ready(self.0.clone())
+        }
+    }
+
+    let window = Duration::from_secs(2);
+    let reset = Duration::from_millis(125);
+    let check = |limit, result| {
+        let policy = FixedWindow::new(Store(result), limit, window).unwrap();
+        let mut future = pin!(policy.check("key".into()));
+        future.as_mut().poll(&mut Context::from_waker(Waker::noop()))
+    };
+    let usage = |used| {
+        Ok(FixedWindowUsage {
+            used,
+            reset_after: reset,
+        })
+    };
+    let max = u64::MAX;
+    assert_eq!(
+        check(0, usage(0)),
+        Poll::Ready(Err(RateLimitError::Policy(
+            "invalid_usage".into(),
+            "fixed-window store returned zero usage".into(),
+        )))
+    );
+    for (limit, used, expected) in [
+        (0, 1, Decision::rate_limited(0, window, reset, reset)),
+        (max, 1, Decision::allowed(max, window, max - 1, reset)),
+        (max, max, Decision::allowed(max, window, 0, reset)),
+        (max - 1, max, Decision::rate_limited(max - 1, window, reset, reset)),
+    ] {
+        assert_eq!(check(limit, usage(used)), Poll::Ready(Ok(expected)));
+    }
+    let error = RateLimitError::Policy("offline".into(), "store unavailable".into());
+    assert_eq!(check(0, Err(error.clone())), Poll::Ready(Err(error)));
+}
+
+#[test]
 fn response_future_is_publicly_nameable() {
     #[allow(dead_code)]
     fn assert_public<ReqBody, Inner, P, F>()
