@@ -4,7 +4,9 @@ Allowed and rate-limited responses can advertise quota state using `RateLimit-Po
 `RateLimit`. Rate-limited responses also include `Retry-After` even when the other fields are
 disabled.
 
-Durations are rounded up to whole seconds. Remaining quota uses saturating subtraction, so it stays
+Durations in these headers round up to whole seconds, with a minimum of one second even for
+a zero duration. If rounding would overflow, the value stays at `u64::MAX` seconds.
+Remaining quota uses saturating subtraction, so it stays
 at zero after a caller exceeds the limit.
 
 ## Draft 11 (default)
