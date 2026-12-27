@@ -145,7 +145,7 @@ fn decision_from_reply(reply: Value, quota: GcraQuota) -> Result<Decision, Redis
     if reset_after.is_zero() {
         return Err(RedisGcraError::InvalidReply("reset-after must be positive"));
     }
-    if reset_after > quota.window().saturating_add(REPLY_TOLERANCE) {
+    if exceeds_reply_limit(reset_after, quota.window()) {
         return Err(RedisGcraError::InvalidReply(
             "reset-after exceeds the configured window",
         ));
@@ -182,12 +182,12 @@ fn decision_from_reply(reply: Value, quota: GcraQuota) -> Result<Decision, Redis
                 ));
             }
             let retry_after = non_negative_duration(retry_after, "retry-after is out of range")?;
-            if retry_after > quota.emission_interval().saturating_add(REPLY_TOLERANCE) {
+            if exceeds_reply_limit(retry_after, quota.emission_interval()) {
                 return Err(RedisGcraError::InvalidReply(
                     "retry-after exceeds one emission interval",
                 ));
             }
-            if retry_after > reset_after.saturating_add(REPLY_TOLERANCE) {
+            if exceeds_reply_limit(retry_after, reset_after) {
                 return Err(RedisGcraError::InvalidReply("retry-after exceeds reset-after"));
             }
             Ok(Decision::rate_limited(
@@ -199,6 +199,10 @@ fn decision_from_reply(reply: Value, quota: GcraQuota) -> Result<Decision, Redis
         },
         _ => unreachable!("allowed was validated above"),
     }
+}
+
+fn exceeds_reply_limit(actual: Duration, limit: Duration) -> bool {
+    actual > limit.saturating_add(REPLY_TOLERANCE)
 }
 
 fn seconds_string(value: Value, error: &'static str) -> Result<f64, RedisGcraError> {
@@ -263,6 +267,48 @@ mod tests {
                 Duration::from_millis(20),
             )
         );
+    }
+
+    #[test]
+    fn reply_tolerance_accepts_one_extra_microsecond_without_clamping() {
+        let allowed = |reset| {
+            decision_from_reply(
+                Value::Array(vec![Value::Int(1), Value::Int(3), seconds("-1"), seconds(reset)]),
+                quota(),
+            )
+        };
+        let limited = |retry, reset| {
+            decision_from_reply(
+                Value::Array(vec![Value::Int(0), Value::Int(0), seconds(retry), seconds(reset)]),
+                quota(),
+            )
+        };
+
+        assert_eq!(
+            allowed("0.400001").unwrap().reset_after(),
+            Duration::from_micros(400_001)
+        );
+        assert_eq!(
+            limited("0.100001", "0.3").unwrap().retry_after(),
+            Some(Duration::from_micros(100_001))
+        );
+        assert_eq!(
+            limited("0.050001", "0.05").unwrap().retry_after(),
+            Some(Duration::from_micros(50_001))
+        );
+
+        let window = RedisGcraError::InvalidReply("reset-after exceeds the configured window");
+        let interval = RedisGcraError::InvalidReply("retry-after exceeds one emission interval");
+        assert_eq!(allowed("0.400001001").unwrap_err(), window);
+        assert_eq!(limited("0.100001001", "0.3").unwrap_err(), interval);
+        assert_eq!(
+            limited("0.050001001", "0.05").unwrap_err(),
+            RedisGcraError::InvalidReply("retry-after exceeds reset-after")
+        );
+
+        // Validate the window before the interval, then compare the two delays.
+        assert_eq!(limited("0.5", "0.41").unwrap_err(), window);
+        assert_eq!(limited("0.2", "0.05").unwrap_err(), interval);
     }
 
     #[test]
