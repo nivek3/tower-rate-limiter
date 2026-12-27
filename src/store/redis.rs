@@ -150,10 +150,7 @@ fn checked_window_millis(window: Duration) -> Result<i64, RedisStoreError> {
     if window_millis == 0 {
         return Err(RedisStoreError::WindowTooShort);
     }
-    if window_millis > i64::MAX as u128 {
-        return Err(RedisStoreError::WindowTooLarge);
-    }
-    Ok(window_millis as i64)
+    i64::try_from(window_millis).map_err(|_| RedisStoreError::WindowTooLarge)
 }
 
 /// Convert the atomic increment result `(count, PTTL milliseconds)` into [`FixedWindowUsage`].
@@ -253,6 +250,14 @@ mod tests {
             checked_window_millis(Duration::from_millis(i64::MAX as u64 + 1)),
             Err(RedisStoreError::WindowTooLarge)
         ));
+        assert_eq!(
+            checked_window_millis(Duration::from_millis(i64::MAX as u64) + Duration::from_nanos(999_999)),
+            Ok(i64::MAX)
+        );
+        assert_eq!(
+            checked_window_millis(Duration::from_millis(u64::MAX) + Duration::from_millis(2)),
+            Err(RedisStoreError::WindowTooLarge)
+        );
     }
 
     #[test]
