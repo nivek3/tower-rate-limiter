@@ -772,6 +772,28 @@ fn scoped_key_escapes_colons_and_percents_before_fixed_window_store() {
 }
 
 #[test]
+fn scoped_keys_preserve_literal_escapes_and_unicode() {
+    for (name, client, expected) in [
+        ("%3A", "用户%:λ", "%253A:用户%25%3Aλ"),
+        ("a:%", ":%:", "a%3A%25:%3A%25%3A"),
+        ("api", "2001:db8::1", "api:2001%3Adb8%3A%3A1"),
+        ("%", "", "%25:"),
+    ] {
+        let store = FakeStore::default();
+        let keys = Arc::clone(&store.counts);
+        let policy = FixedWindow::new(store, 1, Duration::from_secs(60)).unwrap();
+        let mut service = RateLimitLayer::builder(StaticKey(client))
+            .policy_name(name)
+            .with_policy(policy)
+            .build()
+            .unwrap()
+            .layer(OkService::default());
+        assert_eq!(call_status(&mut service), StatusCode::OK);
+        assert!(keys.lock().unwrap().contains_key(expected), "{expected}");
+    }
+}
+
+#[test]
 fn same_policy_name_shares_fixed_window_usage_when_windows_differ() {
     let store = FakeStore::default();
     let short_policy = FixedWindow::new(store.clone(), 1, Duration::from_secs(30)).expect("valid policy");

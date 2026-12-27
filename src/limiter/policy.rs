@@ -161,11 +161,21 @@ impl ResponseMetadata {
 
 /// Build the scoped Client Key passed to a [`RateLimitPolicy`].
 pub(super) fn make_key(policy_name: &str, client_key: &str) -> String {
-    format!("{}:{}", escape_key_part(policy_name), escape_key_part(client_key))
+    let mut key = String::with_capacity(policy_name.len() + 1 + client_key.len());
+    append_key_part(&mut key, policy_name);
+    key.push(':');
+    append_key_part(&mut key, client_key);
+    key
 }
 
-fn escape_key_part(value: &str) -> String {
-    value.replace('%', "%25").replace(':', "%3A")
+fn append_key_part(key: &mut String, value: &str) {
+    let mut start = 0;
+    for (index, delimiter) in value.match_indices(['%', ':']) {
+        key.push_str(&value[start..index]);
+        key.push_str(if delimiter == "%" { "%25" } else { "%3A" });
+        start = index + delimiter.len();
+    }
+    key.push_str(&value[start..]);
 }
 
 /// Append the public Policy projection to the request extensions.
