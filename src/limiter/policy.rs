@@ -1,6 +1,6 @@
 //! Algorithm-independent Policy Decisions and response metadata.
 
-use std::{future::Future, time::Duration};
+use std::{future::Future, sync::Arc, time::Duration};
 
 use http::Request;
 
@@ -105,12 +105,12 @@ pub trait RateLimitPolicy: Clone {
 #[non_exhaustive]
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct PolicyDecision {
-    name: String,
+    name: Arc<str>,
     decision: Decision,
 }
 
 impl PolicyDecision {
-    pub(super) fn new(name: String, decision: Decision) -> Self {
+    pub(super) fn new(name: Arc<str>, decision: Decision) -> Self {
         Self { name, decision }
     }
 

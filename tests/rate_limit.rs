@@ -464,6 +464,30 @@ fn rejected_response_uses_retry_after_for_retry_header_and_reset_after_for_rate_
 }
 
 #[test]
+fn retained_contexts_share_the_policy_name_but_keep_distinct_decisions() {
+    let inner = ContextCaptureService::default();
+    let contexts = Arc::clone(&inner.contexts);
+    let window = Duration::from_secs(60);
+    let mut service = RateLimitLayer::builder(StaticKey("caller"))
+        .policy_name(String::from("shared-name"))
+        .with_policy(FixedWindow::new(FakeStore::default(), 2, window).expect("valid policy"))
+        .build()
+        .expect("valid layer")
+        .layer(inner);
+
+    assert_eq!(call_status(&mut service), StatusCode::OK);
+    assert_eq!(call_status(&mut service), StatusCode::OK);
+    drop(service);
+
+    let contexts = contexts.lock().expect("contexts");
+    let first = &contexts[0].decisions()[0];
+    let second = &contexts[1].decisions()[0];
+    assert_policy_decision(first, "shared-name", 2, 1, window);
+    assert_policy_decision(second, "shared-name", 2, 0, window);
+    assert!(std::ptr::eq(first.name(), second.name()));
+}
+
+#[test]
 fn nested_layers_append_policy_fields_and_context_entries() {
     let first = RateLimitLayer::builder(StaticKey("caller"))
         .policy_name("first")

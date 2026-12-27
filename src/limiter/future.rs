@@ -147,7 +147,7 @@ where
                             }
                         },
                         Ok(decision) => {
-                            let policy_decision = PolicyDecision::new(this.config.policy_name.clone(), decision);
+                            let policy_decision = PolicyDecision::new(Arc::clone(&this.config.policy_name), decision);
                             let metadata = ResponseMetadata::new(policy_decision, this.config.rate_limit_fields);
                             if decision.is_rate_limited() {
                                 State::Ready {
