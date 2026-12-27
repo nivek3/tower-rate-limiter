@@ -94,6 +94,7 @@ impl<K, P, F> RateLimitBuilder<K, P, F> {
     }
 
     /// Set the stable Policy identifier used in the scoped Client Key and response metadata.
+    /// Names must be nonempty printable ASCII (space through `~`, inclusive).
     pub fn policy_name(mut self, policy_name: impl Into<String>) -> Self {
         self.config.policy_name = policy_name.into();
         self
@@ -144,7 +145,7 @@ impl<K, P, F> RateLimitBuilder<K, P, F> {
             .config
             .policy_name
             .bytes()
-            .all(|byte| (0x20..=0x7e).contains(&byte))
+            .all(|byte| (b' '..=b'~').contains(&byte))
         {
             return Err(ConfigError::InvalidPolicyName);
         }

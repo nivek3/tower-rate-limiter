@@ -30,8 +30,9 @@ Layers intentionally share state only when all of these match:
 - the same extracted client key;
 - equivalent key encoding.
 
-Treat a policy name as a stable identifier, not display text. It must be non-empty visible ASCII;
-the middleware escapes `"` and `\\` when representing it as a Draft 11 Structured Fields string.
+Treat a policy name as a stable identifier, not display text. It must be nonempty
+and contain only printable ASCII characters, from space through `~` inclusive. Spaces are preserved.
+The middleware escapes `"` and `\\` when representing it as a Draft 11 Structured Fields string.
 When policies use a backend, its own key format and namespace remain an implementation detail.
 
 ## Policy failure mode

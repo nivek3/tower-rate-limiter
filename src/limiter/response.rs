@@ -184,7 +184,7 @@ fn format_rate_limit_fields(metadata: &ResponseMetadata) -> Option<(String, Stri
     })
 }
 
-/// Quote one validated visible-ASCII value as an HTTP Structured Fields string.
+/// Quote one validated printable ASCII value as an HTTP Structured Fields string.
 fn quote_structured_string(value: &str) -> String {
     let mut quoted = String::with_capacity(value.len() + 2);
     quoted.push('"');
