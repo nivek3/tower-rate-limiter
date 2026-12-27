@@ -7,6 +7,7 @@ use redis::aio::MultiplexedConnection;
 #[cfg(feature = "redis-lua")]
 use redis::Script;
 
+use super::format_redis_key;
 use crate::{FixedWindowStore, FixedWindowUsage, RateLimitError};
 
 const REDIS_PREFIX: &str = "rl:";
@@ -87,7 +88,7 @@ impl RedisStore {
 
     /// Format the Redis transport key for this store's optional namespace.
     fn redis_key(&self, key: &str) -> String {
-        format_redis_key(self.namespace.as_deref(), key)
+        format_redis_key(self.namespace.as_deref(), REDIS_PREFIX, key)
     }
 }
 
@@ -171,14 +172,6 @@ fn usage_from_increment_result((used, reset_after_millis): (i64, i64)) -> Result
     })
 }
 
-/// Redis transport naming for a scoped Key already owned by the Rate Limiter.
-fn format_redis_key(namespace: Option<&str>, key: &str) -> String {
-    match namespace.filter(|value| !value.is_empty()) {
-        Some(namespace) => format!("{namespace}:{REDIS_PREFIX}{key}"),
-        None => format!("{REDIS_PREFIX}{key}"),
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -216,12 +209,22 @@ mod tests {
 
     #[test]
     fn redis_transport_key_keeps_namespace_private_to_the_adapter() {
-        assert_eq!(format_redis_key(None, "policy:client"), "rl:policy:client");
         assert_eq!(
-            format_redis_key(Some("tenant"), "policy:client"),
+            format_redis_key(None, REDIS_PREFIX, "policy:client"),
+            "rl:policy:client"
+        );
+        assert_eq!(
+            format_redis_key(Some("tenant"), REDIS_PREFIX, "policy:client"),
             "tenant:rl:policy:client"
         );
-        assert_eq!(format_redis_key(Some(""), "policy:client"), "rl:policy:client");
+        assert_eq!(
+            format_redis_key(Some(""), REDIS_PREFIX, "policy:client"),
+            "rl:policy:client"
+        );
+        assert_eq!(
+            format_redis_key(Some(" 租户:a "), REDIS_PREFIX, "policy:用户"),
+            " 租户:a :rl:policy:用户"
+        );
     }
 
     #[test]
