@@ -852,6 +852,23 @@ fn zero_reset_duration_rounds_up_to_one_second() {
 }
 
 #[test]
+fn blocked_headers_round_fractional_seconds_up_without_overflow() {
+    for (duration, expected) in [(Duration::new(1, 1), "2"), (Duration::MAX, "18446744073709551615")] {
+        let store = FakeStore {
+            reset_after: Some(duration),
+            ..FakeStore::default()
+        };
+        let mut service = layer(store, 1).layer(OkService::default());
+        assert_eq!(call_status(&mut service), StatusCode::OK);
+        let response = call_service(&mut service, request()).expect("blocked response");
+
+        assert_eq!(response.status(), StatusCode::TOO_MANY_REQUESTS);
+        assert_header(&response, "RateLimit", &format!("\"default-policy\";r=0;t={expected}"));
+        assert_header(&response, "Retry-After", expected);
+    }
+}
+
+#[test]
 fn active_subsecond_fixed_window_durations_round_up_to_one_second() {
     let policy = FixedWindow::new(FakeStore::default(), 1, Duration::from_millis(1)).expect("valid policy");
     let mut service = RateLimitLayer::builder(StaticKey("caller"))

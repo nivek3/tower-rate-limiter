@@ -205,7 +205,7 @@ fn append_header<B>(response: &mut Response<B>, name: HeaderName, value: &str) {
     }
 }
 
-/// Ceil the duration to the nearest second.
+/// Round header durations up to whole seconds, clamped to 1..=u64::MAX.
 fn ceil_seconds(duration: Duration) -> u64 {
     duration
         .as_secs()
