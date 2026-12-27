@@ -25,6 +25,33 @@ pub struct FixedWindowUsage {
     pub reset_after: Duration,
 }
 
+impl FixedWindowUsage {
+    fn into_decision(self, limit: u64, window: Duration) -> Result<Decision, RateLimitError> {
+        if self.used == 0 {
+            return Err(RateLimitError::Policy(
+                String::from("invalid_usage"),
+                String::from("fixed-window store returned zero usage"),
+            ));
+        }
+
+        if self.used <= limit {
+            Ok(Decision::allowed(
+                limit,
+                window,
+                limit.saturating_sub(self.used),
+                self.reset_after,
+            ))
+        } else {
+            Ok(Decision::rate_limited(
+                limit,
+                window,
+                self.reset_after,
+                self.reset_after,
+            ))
+        }
+    }
+}
+
 /// An asynchronous fixed-window storage adapter.
 ///
 /// Implementations receive a complete, policy-scoped Client Key and must treat it as opaque. For
@@ -93,30 +120,8 @@ where
 
     fn poll(self: Pin<&mut Self>, cx: &mut std::task::Context<'_>) -> Poll<Self::Output> {
         let this = self.project();
-        let usage = match std::task::ready!(this.future.poll(cx)) {
-            Ok(usage) => usage,
-            Err(error) => return Poll::Ready(Err(error)),
-        };
-
-        if usage.used == 0 {
-            return Poll::Ready(Err(RateLimitError::Policy(
-                String::from("invalid_usage"),
-                String::from("fixed-window store returned zero usage"),
-            )));
-        }
-
-        let decision = if usage.used <= *this.limit {
-            Decision::allowed(
-                *this.limit,
-                *this.window,
-                this.limit.saturating_sub(usage.used),
-                usage.reset_after,
-            )
-        } else {
-            Decision::rate_limited(*this.limit, *this.window, usage.reset_after, usage.reset_after)
-        };
-
-        Poll::Ready(Ok(decision))
+        let usage = std::task::ready!(this.future.poll(cx));
+        Poll::Ready(usage.and_then(|usage| usage.into_decision(*this.limit, *this.window)))
     }
 }
 
