@@ -74,7 +74,8 @@ async fn burst_rejection_does_not_add_penalty_and_recovers() {
     let Some(pool) = pool().await else {
         return;
     };
-    let quota = quota(20, 3);
+    // Leave one second for the burst and both rejections across database round trips.
+    let quota = quota(1, 3);
     let namespace = namespace("burst-recovery");
     let policy = PostgresGcra::new(pool.clone(), quota).with_namespace(namespace.clone());
 
