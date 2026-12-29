@@ -329,7 +329,7 @@ pub(crate) async fn redis_policy_errors_follow_layer_failure_mode(runtime: &str)
     let namespace = namespace(runtime, "layer-failure-mode");
     let policy_name = "redis-gcra";
     let policy = RedisGcra::new(connection().await, quota).with_namespace(namespace.clone());
-    let redis_key = format!("{namespace}:rl:gcra:{policy_name}:{CLIENT_KEY}");
+    let redis_key = format!("{namespace}:rl:gcra:10:{policy_name}:{CLIENT_KEY}");
 
     let mut writer = connection().await;
     redis::cmd("SET")
