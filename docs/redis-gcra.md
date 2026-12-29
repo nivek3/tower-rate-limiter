@@ -54,8 +54,9 @@ skew therefore does not set the GCRA decision. The ACL principal needs `EVALSHA`
 `TIME`, `GET`, and `SET`. Script caching is internal to Redis; the application does not have to load
 the script itself.
 
-Set a namespace when applications or deployments share a Redis database. The namespace separates
-Redis keys; a distinct `policy_name` still identifies a semantically distinct middleware policy.
+When applications or deployments share a Redis database, follow the
+[Redis namespace naming guidelines](adapters.md#redis-namespace-naming).
+Use a distinct `policy_name` for each rate-limit policy.
 Every replica charging the same resulting Redis key must use the same quota. When rolling out a
 quota change, version the policy name or namespace so old and new instances do not reinterpret one
 stored TAT with different emission intervals.

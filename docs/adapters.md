@@ -73,18 +73,29 @@ own URL parsing, connection setup, reconnection strategy, and shutdown.
 
 The `redis` feature uses one `MULTI`/`EXEC` transaction to initialize the counter, increment it, and
 read its TTL. Use `redis-lua` in place of `redis` to perform the same fixed-window operation with
-Lua. Either implementation must be combined with `runtime-tokio` or `runtime-smol`. A missing or
-non-positive TTL is surfaced as a policy error rather than repaired implicitly.
+Lua. Either implementation must be combined with `runtime-tokio` or `runtime-smol`. If Redis reports
+zero milliseconds remaining, the increment still counts and `reset_after` is zero. A missing key or
+a key without an expiry produces a policy error.
 
 Redis expiry uses whole milliseconds. Sub-millisecond portions are truncated, and a window shorter
 than one millisecond is rejected. The in-memory store retains `Duration`/`Instant` precision.
 
-Redis adds an `rl:` transport marker and the optional namespace after it receives the scoped key.
-Use a namespace to separate deployments or applications sharing one Redis database. Namespace is a
-transport concern; use distinct policy names for distinct rate-limit policies.
-
 See [Axum with Redis](examples/axum-redis.md) for complete connection setup, namespacing, a shared
 fixed-window policy, and custom error responses.
+
+### Redis namespace naming
+
+When applications or deployments share a Redis database, give each one a distinct
+`.with_namespace(...)` value. Use the same namespace on replicas that share a quota.
+Within an application, use a distinct `policy_name` for each rate-limit policy.
+
+For both `RedisStore` and `RedisGcra`, choose a short, stable name such as `shop-prod` or
+`admin_prod`. Use ASCII letters, digits, hyphens and underscores. Avoid colons and the name
+`rl` because Redis keys use `:` as a separator and `rl` as a marker. The adapters insert the
+namespace verbatim, so ambiguous names can cause unrelated quotas to share a key.
+
+These are naming conventions. The adapters accept arbitrary strings and treat an empty namespace
+as absent. Changing the namespace starts a separate set of counters.
 
 ### GCRA policies
 

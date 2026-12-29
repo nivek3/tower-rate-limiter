@@ -45,7 +45,7 @@ pub enum RedisStoreError {
     #[error("redis returned invalid usage {0}")]
     InvalidUsage(i64),
 
-    /// The atomic increment returned a non-positive reset duration.
+    /// The atomic increment returned a negative TTL.
     #[error("redis returned invalid reset-after milliseconds {0}")]
     InvalidResetAfter(i64),
 }
@@ -160,13 +160,13 @@ fn checked_window_millis(window: Duration) -> Result<i64, RedisStoreError> {
 
 /// Convert the atomic increment result `(count, PTTL milliseconds)` into [`FixedWindowUsage`].
 ///
-/// Redis reports `-1` for a persistent key and `-2` for a missing key. Both, as well as a
-/// zero TTL, are errors because the fixed window cannot be trusted without a positive TTL.
+/// Redis can report zero milliseconds at the expiry boundary. The increment still counts.
+/// Negative TTLs indicate a persistent key (`-1`) or a missing key (`-2`).
 fn usage_from_increment_result((used, reset_after_millis): (i64, i64)) -> Result<FixedWindowUsage, RedisStoreError> {
     if used < 1 {
         return Err(RedisStoreError::InvalidUsage(used));
     }
-    if reset_after_millis <= 0 {
+    if reset_after_millis < 0 {
         return Err(RedisStoreError::InvalidResetAfter(reset_after_millis));
     }
 
@@ -187,7 +187,7 @@ mod tests {
     }
 
     #[test]
-    fn increment_result_requires_positive_usage_and_ttl() {
+    fn increment_result_requires_positive_usage_and_nonnegative_ttl() {
         let usage = usage_from_increment_result((4, 1_500)).expect("valid Redis increment result");
         assert_eq!(
             usage,
@@ -201,14 +201,19 @@ mod tests {
             usage_from_increment_result((0, 1_500)),
             Err(RedisStoreError::InvalidUsage(0))
         ));
-        assert!(matches!(
+        assert_eq!(
             usage_from_increment_result((4, 0)),
-            Err(RedisStoreError::InvalidResetAfter(0))
-        ));
-        assert!(matches!(
-            usage_from_increment_result((4, -1)),
-            Err(RedisStoreError::InvalidResetAfter(-1))
-        ));
+            Ok(FixedWindowUsage {
+                used: 4,
+                reset_after: Duration::ZERO,
+            })
+        );
+        for ttl in [-1, -2] {
+            assert_eq!(
+                usage_from_increment_result((4, ttl)),
+                Err(RedisStoreError::InvalidResetAfter(ttl))
+            );
+        }
     }
 
     #[test]
