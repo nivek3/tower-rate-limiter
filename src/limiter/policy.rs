@@ -184,8 +184,8 @@ impl ScopedKeyWriter<'_> {
     fn ensure_prefix(&mut self, first_chunk_len: usize) {
         if self.key.is_empty() {
             // IPv4 may arrive in fragments, while a string key usually arrives in one write.
-            let client_len = first_chunk_len.max("255.255.255.255".len());
-            self.key.reserve(self.policy_name.len() + 1 + client_len);
+            let client_capacity = first_chunk_len.max("255.255.255.255".len());
+            self.key.reserve(self.policy_name.len() + 1 + client_capacity);
             append_key_part(&mut self.key, self.policy_name);
             self.key.push(':');
         }
