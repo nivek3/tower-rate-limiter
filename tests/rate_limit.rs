@@ -463,6 +463,65 @@ fn rejected_response_uses_retry_after_for_retry_header_and_reset_after_for_rate_
     assert_header(&response, "Retry-After", "2");
 }
 
+#[derive(Clone, Copy)]
+struct RetryAfterFactory;
+impl ResponseFactory<Vec<u8>, Vec<u8>> for RetryAfterFactory {
+    fn build(&self, _: Request<Vec<u8>>, _: ResponseReason) -> Response<Vec<u8>> {
+        Response::builder()
+            .status(StatusCode::SERVICE_UNAVAILABLE)
+            .header("Retry-After", "120")
+            .header("Content-Type", "text/plain")
+            .header("RateLimit", "\"api\";r=1;t=30")
+            .header("RateLimit-Policy", "\"api\";q=5;w=30")
+            .body(b"try later".to_vec())
+            .expect("response")
+    }
+}
+
+#[test]
+fn quota_rejection_replaces_factory_retry_after() {
+    for fields in [RateLimitFields::Draft11, RateLimitFields::Disabled] {
+        let mut service = RateLimitLayer::builder(StaticKey("caller"))
+            .with_policy(DifferentRetryPolicy)
+            .rate_limit_fields(fields)
+            .response_factory(RetryAfterFactory)
+            .build()
+            .expect("layer")
+            .layer(OkService::default());
+        let response = call_service(&mut service, request()).expect("blocked");
+        let values = |name: &str| response.headers().get_all(name).iter().collect::<Vec<_>>();
+        assert_eq!(values("Retry-After"), ["2"]);
+        assert_eq!(response.status(), StatusCode::SERVICE_UNAVAILABLE);
+        assert_eq!(response.body(), b"try later");
+        assert_header(&response, "Content-Type", "text/plain");
+        if fields == RateLimitFields::Disabled {
+            assert_eq!(values("RateLimit"), ["\"api\";r=1;t=30"]);
+            assert_eq!(values("RateLimit-Policy"), ["\"api\";q=5;w=30"]);
+        } else {
+            assert_eq!(values("RateLimit"), ["\"api\";r=1;t=30", "\"default-policy\";r=0;t=45"]);
+            assert_eq!(
+                values("RateLimit-Policy"),
+                ["\"api\";q=5;w=30", "\"default-policy\";q=10;w=60"]
+            );
+        }
+    }
+}
+
+#[test]
+fn policy_error_preserves_factory_retry_after() {
+    let mut service = RateLimitLayer::builder(StaticKey("caller"))
+        .with_policy(FailingPolicy)
+        .response_factory(RetryAfterFactory)
+        .build()
+        .expect("layer")
+        .layer(OkService::default());
+    let response = call_service(&mut service, request()).expect("policy error");
+    assert_eq!(
+        response.headers().get_all("Retry-After").iter().collect::<Vec<_>>(),
+        ["120"]
+    );
+}
+
 #[test]
 fn retained_contexts_share_the_policy_name_but_keep_distinct_decisions() {
     let inner = ContextCaptureService::default();
