@@ -4,10 +4,10 @@ use tower_rate_limiter::{Decision, GcraQuota, RateLimitPolicy};
 
 const TIMING_TOLERANCE: Duration = Duration::from_micros(1);
 
-pub fn quotas() -> [GcraQuota; 2] {
+pub fn quotas_with_non_divisible_period(period: Duration) -> [GcraQuota; 2] {
     [
         GcraQuota::new(1, Duration::from_secs(1), 1).expect("burst-one quota"),
-        GcraQuota::new(3, Duration::from_secs(1), 3).expect("non-divisible quota"),
+        GcraQuota::new(3, period, 3).expect("non-divisible quota"),
     ]
 }
 
