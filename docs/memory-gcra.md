@@ -9,7 +9,7 @@ service.
 
 ```toml
 [dependencies]
-tower-rate-limiter = { version = "0.2.0-alpha.2", default-features = false, features = ["memory-gcra"] }
+tower-rate-limiter = { version = "0.2.0", default-features = false, features = ["memory-gcra"] }
 ```
 
 ```rust

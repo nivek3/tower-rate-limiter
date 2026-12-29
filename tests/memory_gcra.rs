@@ -17,7 +17,7 @@ mod gcra_contract;
 
 #[tokio::test]
 async fn common_gcra_contract() {
-    for quota in gcra_contract::quotas() {
+    for quota in gcra_contract::quotas_with_non_divisible_period(Duration::from_secs(1)) {
         gcra_contract::assert_contract(MemoryGcra::new(quota), quota, tokio::time::sleep).await;
     }
 }

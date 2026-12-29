@@ -12,7 +12,7 @@ Enable the policy and provide SQLx in the application:
 ```toml
 [dependencies]
 sqlx = { version = "0.9", default-features = false, features = ["postgres", "runtime-tokio"] }
-tower-rate-limiter = { version = "0.2.0-alpha.2", default-features = false, features = ["postgres-gcra"] }
+tower-rate-limiter = { version = "0.2.0", default-features = false, features = ["postgres-gcra"] }
 ```
 
 Before serving traffic, apply the packaged, versioned migration with **your application's migration

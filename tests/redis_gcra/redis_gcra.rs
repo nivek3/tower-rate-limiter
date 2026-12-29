@@ -152,7 +152,7 @@ where
     S: Fn(Duration) -> Sleep,
     Sleep: Future<Output = ()>,
 {
-    for quota in crate::gcra_contract::quotas() {
+    for quota in crate::gcra_contract::quotas_with_non_divisible_period(Duration::from_secs(1)) {
         let policy = policy(runtime, "common-contract", quota).await;
         crate::gcra_contract::assert_contract(policy, quota, &sleep).await;
     }

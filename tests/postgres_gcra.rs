@@ -48,7 +48,8 @@ async fn common_gcra_contract() {
     let Some(pool) = pool().await else {
         return;
     };
-    for quota in gcra_contract::quotas() {
+    // 4s / 3 still rounds up to whole microseconds and leaves time for database round trips.
+    for quota in gcra_contract::quotas_with_non_divisible_period(Duration::from_secs(4)) {
         let policy = PostgresGcra::new(pool.clone(), quota).with_namespace(namespace("common-contract"));
         gcra_contract::assert_contract(policy, quota, tokio::time::sleep).await;
     }
