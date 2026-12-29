@@ -95,7 +95,8 @@ must:
 The store receives a policy-scoped key. It must treat that string as opaque and must not reconstruct
 client or policy identity from its format.
 
-`FixedWindowStore` requires `Clone` because `FixedWindow` clones it into each policy check. It
+`FixedWindowStore` requires `Clone` because cloning a `FixedWindow` policy also clones its store.
+The `check` method borrows the store to call `increment`. The `FixedWindowStore` trait
 deliberately has no unconditional `Send + Sync + 'static` supertraits, and its Future is not
 universally required to be `Send + 'static`. This keeps the core usable by local Tower executors.
 Add framework-specific bounds where the policy enters that framework.
