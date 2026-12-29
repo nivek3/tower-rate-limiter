@@ -1,5 +1,7 @@
 //! Redis rate-limit store, enabled by the `redis` Cargo feature.
 
+#[cfg(feature = "redis-lua")]
+use std::sync::LazyLock;
 use std::{future::Future, pin::Pin, time::Duration};
 
 use redis::aio::MultiplexedConnection;
@@ -13,13 +15,16 @@ use crate::{FixedWindowStore, FixedWindowUsage, RateLimitError};
 const REDIS_PREFIX: &str = "rl:";
 
 #[cfg(feature = "redis-lua")]
-const INCREMENT_SCRIPT: &str = r#"
+const INCREMENT_SCRIPT_SOURCE: &str = r#"
 local count = redis.call('INCR', KEYS[1])
 if count == 1 then
     redis.call('PEXPIRE', KEYS[1], ARGV[1])
 end
 return {count, redis.call('PTTL', KEYS[1])}
 "#;
+
+#[cfg(feature = "redis-lua")]
+static INCREMENT_SCRIPT: LazyLock<Script> = LazyLock::new(|| Script::new(INCREMENT_SCRIPT_SOURCE));
 
 /// Errors returned by the Redis rate-limit store.
 #[derive(Clone, Debug, PartialEq, Eq, thiserror::Error)]
@@ -116,8 +121,7 @@ async fn increment_counter(
     redis_key: &str,
     window_millis: i64,
 ) -> Result<(i64, i64), RedisStoreError> {
-    let script = Script::new(INCREMENT_SCRIPT);
-    let mut invocation = script.key(redis_key);
+    let mut invocation = INCREMENT_SCRIPT.key(redis_key);
     invocation.arg(window_millis);
     invocation.invoke_async(connection).await.map_err(Into::into)
 }
