@@ -3,7 +3,7 @@
 //! Owns the public response customization seam and the private finalization
 //! path shared by every response produced before the inner service is called.
 
-use std::time::Duration;
+use std::{fmt::Write, time::Duration};
 
 use http::{HeaderValue, Request, Response, StatusCode, header::HeaderName};
 
@@ -157,8 +157,8 @@ fn append_rate_limit_fields<B>(response: Response<B>, metadata: &ResponseMetadat
     };
 
     let mut response = response;
-    append_header(&mut response, RATE_LIMIT_POLICY, &policy);
-    append_header(&mut response, RATE_LIMIT, &rate_limit);
+    append_header(&mut response, RATE_LIMIT_POLICY, policy);
+    append_header(&mut response, RATE_LIMIT, rate_limit);
     response
 }
 
@@ -176,19 +176,41 @@ fn format_rate_limit_fields(metadata: &ResponseMetadata) -> Option<(String, Stri
 
     Some(match metadata.fields {
         RateLimitFields::Draft7 => (
-            format!("{limit};w={window}"),
-            format!("limit={limit}, remaining={remaining}, reset={reset_after}"),
+            format_field("", &[("", limit), (";w=", window)]),
+            format_field(
+                "",
+                &[
+                    ("limit=", limit),
+                    (", remaining=", remaining),
+                    (", reset=", reset_after),
+                ],
+            ),
         ),
         RateLimitFields::Draft11 => {
             let policy_name = quote_structured_string(metadata.policy_decision.name());
 
             (
-                format!("{policy_name};q={limit};w={window}"),
-                format!("{policy_name};r={remaining};t={reset_after}"),
+                format_field(&policy_name, &[(";q=", limit), (";w=", window)]),
+                format_field(&policy_name, &[(";r=", remaining), (";t=", reset_after)]),
             )
         },
         RateLimitFields::Disabled => return None,
     })
+}
+
+/// Size the field up front so `HeaderValue` can reuse the buffer without spare capacity.
+fn format_field(prefix: &str, params: &[(&str, u64)]) -> String {
+    let len = params.iter().fold(prefix.len(), |len, &(label, value)| {
+        let digits = value.max(1).ilog10() as usize + 1;
+        len + label.len() + digits
+    });
+    let mut field = String::with_capacity(len);
+    field.push_str(prefix);
+    for &(label, value) in params {
+        field.push_str(label);
+        write!(field, "{value}").expect("writing to a string cannot fail");
+    }
+    field
 }
 
 /// Quote one validated printable ASCII value as an HTTP Structured Fields string.
@@ -206,8 +228,8 @@ fn quote_structured_string(value: &str) -> String {
 }
 
 /// Append a header to the response.
-fn append_header<B>(response: &mut Response<B>, name: HeaderName, value: &str) {
-    if let Ok(value) = HeaderValue::from_str(value) {
+fn append_header<B>(response: &mut Response<B>, name: HeaderName, value: String) {
+    if let Ok(value) = HeaderValue::try_from(value) {
         response.headers_mut().append(name, value);
     }
 }
