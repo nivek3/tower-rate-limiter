@@ -4,6 +4,11 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+### Fixed
+
+- Redis fixed windows now count requests when Redis reports zero milliseconds remaining,
+  avoiding a spurious HTTP 503 at the expiry boundary in both transaction and Lua modes.
+
 ## [0.2.0-alpha.2](https://github.com/nivek3/tower-rate-limiter/compare/v0.2.0-alpha.1...v0.2.0-alpha.2) - 2026-12-29
 
 ### Fixed
