@@ -111,7 +111,7 @@ impl<ReqBody> MiddlewareResponse<ReqBody> {
                 let reason = ResponseReason::RateLimited(metadata.policy_decision.clone());
                 let response = factory.build(request, reason);
 
-                append_rate_limited_response_headers(response, metadata)
+                apply_rate_limited_response_headers(response, metadata)
             },
             Self::Error(request, error) => factory.build(request, ResponseReason::Error(error)),
         }
@@ -135,8 +135,9 @@ pub(super) fn append_inner_response_headers<B>(
 
 /// Decorate a rate-limited middleware response with Rate Limit Fields and Retry-After.
 ///
-/// Rate Limit Fields still respect [`RateLimitFields`]. `Retry-After` is always added.
-fn append_rate_limited_response_headers<B>(response: Response<B>, metadata: ResponseMetadata) -> Response<B> {
+/// Append fields according to [`RateLimitFields`] and set a single `Retry-After` value
+/// from the policy's retry delay.
+fn apply_rate_limited_response_headers<B>(response: Response<B>, metadata: ResponseMetadata) -> Response<B> {
     let mut response = append_rate_limit_fields(response, &metadata);
     let retry_after = metadata
         .policy_decision
