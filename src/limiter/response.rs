@@ -187,44 +187,59 @@ fn format_rate_limit_fields(metadata: &ResponseMetadata) -> Option<(String, Stri
             ),
         ),
         RateLimitFields::Draft11 => {
-            let policy_name = quote_structured_string(metadata.policy_decision.name());
+            let policy_params = [(";q=", limit), (";w=", window)];
+            let mut policy = start_policy_field(metadata.policy_decision.name(), &policy_params);
 
-            (
-                format_field(&policy_name, &[(";q=", limit), (";w=", window)]),
-                format_field(&policy_name, &[(";r=", remaining), (";t=", reset_after)]),
-            )
+            // Copy the quoted name before adding the policy-specific parameters.
+            let rate_limit = format_field(&policy, &[(";r=", remaining), (";t=", reset_after)]);
+            append_params(&mut policy, &policy_params);
+            (policy, rate_limit)
         },
         RateLimitFields::Disabled => return None,
     })
 }
 
-/// Size the field up front so `HeaderValue` can reuse the buffer without spare capacity.
 fn format_field(prefix: &str, params: &[(&str, u64)]) -> String {
-    let len = params.iter().fold(prefix.len(), |len, &(label, value)| {
+    let mut field = field_buffer(prefix.len(), params);
+    field.push_str(prefix);
+    append_params(&mut field, params);
+    field
+}
+
+/// Size the field up front so `HeaderValue` can reuse the buffer without spare capacity.
+fn field_buffer(prefix_len: usize, params: &[(&str, u64)]) -> String {
+    let len = params.iter().fold(prefix_len, |len, &(label, value)| {
         let digits = value.max(1).ilog10() as usize + 1;
         len + label.len() + digits
     });
-    let mut field = String::with_capacity(len);
-    field.push_str(prefix);
+    String::with_capacity(len)
+}
+
+fn append_params(field: &mut String, params: &[(&str, u64)]) {
     for &(label, value) in params {
         field.push_str(label);
         write!(field, "{value}").expect("writing to a string cannot fail");
     }
-    field
 }
 
-/// Quote one validated printable ASCII value as an HTTP Structured Fields string.
-fn quote_structured_string(value: &str) -> String {
-    let mut quoted = String::with_capacity(value.len() + 2);
-    quoted.push('"');
-    for byte in value.bytes() {
-        if byte == b'"' || byte == b'\\' {
-            quoted.push('\\');
+/// Quote the validated printable ASCII name directly into the Draft 11 policy field.
+fn start_policy_field(name: &str, params: &[(&str, u64)]) -> String {
+    let needs_escape = |byte| matches!(byte, b'"' | b'\\');
+    let escapes = name.bytes().filter(|&byte| needs_escape(byte)).count();
+    let mut field = field_buffer(name.len() + 2 + escapes, params);
+    field.push('"');
+    if escapes == 0 {
+        field.push_str(name);
+    } else {
+        for byte in name.bytes() {
+            if needs_escape(byte) {
+                field.push('\\');
+            }
+            field.push(char::from(byte));
         }
-        quoted.push(char::from(byte));
     }
-    quoted.push('"');
-    quoted
+    field.push('"');
+    field
 }
 
 /// Append a header to the response.
