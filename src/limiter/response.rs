@@ -176,9 +176,9 @@ fn format_rate_limit_fields(metadata: &ResponseMetadata) -> Option<(String, Stri
 
     Some(match metadata.fields {
         RateLimitFields::Draft7 => (
-            format_field("", &[("", limit), (";w=", window)]),
+            format_field(None, &[("", limit), (";w=", window)]),
             format_field(
-                "",
+                None,
                 &[
                     ("limit=", limit),
                     (", remaining=", remaining),
@@ -187,58 +187,38 @@ fn format_rate_limit_fields(metadata: &ResponseMetadata) -> Option<(String, Stri
             ),
         ),
         RateLimitFields::Draft11 => {
-            let policy_params = [(";q=", limit), (";w=", window)];
-            let mut policy = start_policy_field(metadata.policy_decision.name(), &policy_params);
+            let name = metadata.policy_decision.name();
+            let escaped = name
+                .contains(['"', '\\'])
+                .then(|| name.replace('\\', r"\\").replace('"', r#"\""#));
+            let name = escaped.as_deref().unwrap_or(name);
 
-            // Copy the quoted name before adding the policy-specific parameters.
-            let rate_limit = format_field(&policy, &[(";r=", remaining), (";t=", reset_after)]);
-            append_params(&mut policy, &policy_params);
-            (policy, rate_limit)
+            (
+                format_field(Some(name), &[(";q=", limit), (";w=", window)]),
+                format_field(Some(name), &[(";r=", remaining), (";t=", reset_after)]),
+            )
         },
         RateLimitFields::Disabled => return None,
     })
 }
 
-fn format_field(prefix: &str, params: &[(&str, u64)]) -> String {
-    let mut field = field_buffer(prefix.len(), params);
-    field.push_str(prefix);
-    append_params(&mut field, params);
-    field
-}
-
 /// Size the field up front so `HeaderValue` can reuse the buffer without spare capacity.
-fn field_buffer(prefix_len: usize, params: &[(&str, u64)]) -> String {
+fn format_field(name: Option<&str>, params: &[(&str, u64)]) -> String {
+    let prefix_len = name.map_or(0, |s| s.len() + 2);
     let len = params.iter().fold(prefix_len, |len, &(label, value)| {
         let digits = value.max(1).ilog10() as usize + 1;
         len + label.len() + digits
     });
-    String::with_capacity(len)
-}
-
-fn append_params(field: &mut String, params: &[(&str, u64)]) {
+    let mut field = String::with_capacity(len);
+    if let Some(name) = name {
+        field.push('"');
+        field.push_str(name);
+        field.push('"');
+    }
     for &(label, value) in params {
         field.push_str(label);
         write!(field, "{value}").expect("writing to a string cannot fail");
     }
-}
-
-/// Quote the validated printable ASCII name directly into the Draft 11 policy field.
-fn start_policy_field(name: &str, params: &[(&str, u64)]) -> String {
-    let needs_escape = |byte| matches!(byte, b'"' | b'\\');
-    let escapes = name.bytes().filter(|&byte| needs_escape(byte)).count();
-    let mut field = field_buffer(name.len() + 2 + escapes, params);
-    field.push('"');
-    if escapes == 0 {
-        field.push_str(name);
-    } else {
-        for byte in name.bytes() {
-            if needs_escape(byte) {
-                field.push('\\');
-            }
-            field.push(char::from(byte));
-        }
-    }
-    field.push('"');
     field
 }
 
