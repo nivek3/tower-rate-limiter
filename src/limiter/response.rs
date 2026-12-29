@@ -66,6 +66,10 @@ impl ResponseReason {
 }
 
 /// A factory for responses to rate-limit middleware results.
+///
+/// For [`ResponseReason::RateLimited`], the middleware replaces any `Retry-After` values
+/// with the policy's retry delay and appends the configured Rate Limit Fields.
+/// It returns [`ResponseReason::Error`] responses unchanged.
 pub trait ResponseFactory<ReqBody, ResBody>: Clone {
     /// Build a response using the original request and structured reason.
     fn build(&self, request: Request<ReqBody>, reason: ResponseReason) -> Response<ResBody>;
@@ -139,7 +143,9 @@ fn append_rate_limited_response_headers<B>(response: Response<B>, metadata: Resp
         .decision()
         .retry_after()
         .expect("rate-limited Decision must include retry-after");
-    append_header(&mut response, RETRY_AFTER, &ceil_seconds(retry_after).to_string());
+    response
+        .headers_mut()
+        .insert(RETRY_AFTER, HeaderValue::from(ceil_seconds(retry_after)));
     response
 }
 

@@ -1,8 +1,9 @@
 # Rate limit fields
 
 Allowed and rate-limited responses can advertise quota state using `RateLimit-Policy` and
-`RateLimit`. Rate-limited responses also include `Retry-After` even when the other fields are
-disabled.
+`RateLimit`. On quota rejection, the middleware sets a single `Retry-After` header with the
+policy's retry delay, replacing any values supplied by a custom `ResponseFactory`. It leaves
+`Retry-After` unchanged on key or policy errors and on responses from the inner service.
 
 Durations in these headers round up to whole seconds, with a minimum of one second even for
 a zero duration. If rounding would overflow, the value stays at `u64::MAX` seconds.
@@ -61,8 +62,8 @@ Retry-After: 42
 
 ## Nested policies
 
-Nested Layers append their values rather than replacing an existing field. Clients should parse
-the fields as structured lists and must not assume there is exactly one policy.
+Nested Layers append their `RateLimit` and `RateLimit-Policy` values. Clients should parse the
+fields as structured lists and must not assume there is exactly one policy.
 
 The fields are a client-facing projection of current state, not a substitute for server-side
 enforcement. A custom `ResponseFactory` controls the response body and status, while the middleware
