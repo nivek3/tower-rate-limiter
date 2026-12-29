@@ -1,6 +1,6 @@
 //! PostgreSQL-backed GCRA Policy, enabled by the `postgres-gcra` Cargo feature.
 
-use std::{fmt, future::Future, pin::Pin, time::Duration};
+use std::{fmt, future::Future, pin::Pin, sync::Arc, time::Duration};
 
 use sqlx::{PgPool, Row};
 
@@ -23,7 +23,7 @@ pub const POSTGRES_GCRA_MIGRATION_V1: &str = include_str!("../../migrations/post
 pub struct PostgresGcra {
     pool: PgPool,
     quota: GcraQuota,
-    namespace: Option<String>,
+    namespace: Option<Arc<str>>,
 }
 
 impl PostgresGcra {
@@ -38,17 +38,13 @@ impl PostgresGcra {
 
     /// Add an optional PostgreSQL namespace. Empty namespaces are treated as absent.
     pub fn with_namespace(mut self, namespace: impl Into<String>) -> Self {
-        self.namespace = Some(namespace.into());
+        self.namespace = Some(Arc::from(namespace.into()));
         self
     }
 
     /// Return the static Quota owned by this Policy.
     pub const fn quota(&self) -> GcraQuota {
         self.quota
-    }
-
-    fn namespace(&self) -> &str {
-        self.namespace.as_deref().unwrap_or("")
     }
 }
 
@@ -67,7 +63,7 @@ impl RateLimitPolicy for PostgresGcra {
 
     fn check(&self, key: String) -> Self::Future {
         let pool = self.pool.clone();
-        let namespace = self.namespace().to_owned();
+        let namespace = self.namespace.clone();
         let quota = self.quota;
 
         Box::pin(async move {
@@ -77,7 +73,7 @@ impl RateLimitPolicy for PostgresGcra {
                 "SELECT allowed, remaining, retry_after_us, reset_after_us \
                  FROM tower_rate_limiter_gcra_v1.charge($1, $2, $3, $4)",
             )
-            .bind(namespace)
+            .bind(namespace.as_deref().unwrap_or(""))
             .bind(key)
             .bind(emission_interval_us)
             .bind(burst)
