@@ -509,13 +509,15 @@ impl RateLimitPolicy for DifferentRetryPolicy {
 #[test]
 fn rejected_response_uses_retry_after_for_retry_header_and_reset_after_for_rate_limit() {
     let mut service = RateLimitLayer::builder(StaticKey("caller"))
+        .policy_name(r#"a""\\b"#)
         .with_policy(DifferentRetryPolicy)
         .build()
         .expect("layer")
         .layer(OkService::default());
     let response = call_service(&mut service, request()).expect("blocked");
     assert_eq!(response.status(), StatusCode::TOO_MANY_REQUESTS);
-    assert_header(&response, "RateLimit", "\"default-policy\";r=0;t=45");
+    assert_header(&response, "RateLimit-Policy", r#""a\"\"\\\\b";q=10;w=60"#);
+    assert_header(&response, "RateLimit", r#""a\"\"\\\\b";r=0;t=45"#);
     assert_header(&response, "Retry-After", "2");
 }
 

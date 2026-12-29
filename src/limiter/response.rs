@@ -176,9 +176,9 @@ fn format_rate_limit_fields(metadata: &ResponseMetadata) -> Option<(String, Stri
 
     Some(match metadata.fields {
         RateLimitFields::Draft7 => (
-            format_field("", &[("", limit), (";w=", window)]),
+            format_field(None, &[("", limit), (";w=", window)]),
             format_field(
-                "",
+                None,
                 &[
                     ("limit=", limit),
                     (", remaining=", remaining),
@@ -187,11 +187,15 @@ fn format_rate_limit_fields(metadata: &ResponseMetadata) -> Option<(String, Stri
             ),
         ),
         RateLimitFields::Draft11 => {
-            let policy_name = quote_structured_string(metadata.policy_decision.name());
+            let name = metadata.policy_decision.name();
+            let escaped = name
+                .contains(['"', '\\'])
+                .then(|| name.replace('\\', r"\\").replace('"', r#"\""#));
+            let name = escaped.as_deref().unwrap_or(name);
 
             (
-                format_field(&policy_name, &[(";q=", limit), (";w=", window)]),
-                format_field(&policy_name, &[(";r=", remaining), (";t=", reset_after)]),
+                format_field(Some(name), &[(";q=", limit), (";w=", window)]),
+                format_field(Some(name), &[(";r=", remaining), (";t=", reset_after)]),
             )
         },
         RateLimitFields::Disabled => return None,
@@ -199,32 +203,23 @@ fn format_rate_limit_fields(metadata: &ResponseMetadata) -> Option<(String, Stri
 }
 
 /// Size the field up front so `HeaderValue` can reuse the buffer without spare capacity.
-fn format_field(prefix: &str, params: &[(&str, u64)]) -> String {
-    let len = params.iter().fold(prefix.len(), |len, &(label, value)| {
+fn format_field(name: Option<&str>, params: &[(&str, u64)]) -> String {
+    let prefix_len = name.map_or(0, |s| s.len() + 2);
+    let len = params.iter().fold(prefix_len, |len, &(label, value)| {
         let digits = value.max(1).ilog10() as usize + 1;
         len + label.len() + digits
     });
     let mut field = String::with_capacity(len);
-    field.push_str(prefix);
+    if let Some(name) = name {
+        field.push('"');
+        field.push_str(name);
+        field.push('"');
+    }
     for &(label, value) in params {
         field.push_str(label);
         write!(field, "{value}").expect("writing to a string cannot fail");
     }
     field
-}
-
-/// Quote one validated printable ASCII value as an HTTP Structured Fields string.
-fn quote_structured_string(value: &str) -> String {
-    let mut quoted = String::with_capacity(value.len() + 2);
-    quoted.push('"');
-    for byte in value.bytes() {
-        if byte == b'"' || byte == b'\\' {
-            quoted.push('\\');
-        }
-        quoted.push(char::from(byte));
-    }
-    quoted.push('"');
-    quoted
 }
 
 /// Append a header to the response.
