@@ -177,7 +177,7 @@ async fn cleanup_expiry_rounds_up_without_rounding_tat_or_reset() {
 }
 
 #[tokio::test]
-async fn independent_pools_share_and_keys_are_isolated() {
+async fn pools_and_clones_share_state_only_for_matching_keys_and_namespaces() {
     let _guard = TEST_LOCK.lock().await;
     let Some(first_pool) = pool().await else {
         return;
@@ -185,9 +185,9 @@ async fn independent_pools_share_and_keys_are_isolated() {
     let second_pool = pool().await.expect("POSTGRES_URL was established");
     // Keep refill slower than CI round trips so this checks shared state rather than timing.
     let quota = GcraQuota::new(1, Duration::from_secs(60), 2).expect("valid GCRA quota");
-    let namespace = namespace("shared-pools");
-    let first = PostgresGcra::new(first_pool, quota).with_namespace(namespace.clone());
-    let second = PostgresGcra::new(second_pool, quota).with_namespace(namespace);
+    let shared = namespace("shared-pools");
+    let first = PostgresGcra::new(first_pool, quota).with_namespace(shared.clone());
+    let second = PostgresGcra::new(second_pool, quota).with_namespace(shared);
 
     assert!(
         !first
@@ -203,11 +203,23 @@ async fn independent_pools_share_and_keys_are_isolated() {
             .expect("second charge")
             .is_rate_limited()
     );
+    let cloned = first.clone();
+    assert!(
+        cloned
+            .check("same".into())
+            .await
+            .expect("shared rejection")
+            .is_rate_limited()
+    );
+    let isolated = cloned.with_namespace(namespace("isolated-clone"));
+    let charge = isolated.check("same".into()).await.expect("isolated namespace");
+    assert!(!charge.is_rate_limited());
+    assert_eq!(charge.remaining(), 1);
     assert!(
         first
             .check("same".into())
             .await
-            .expect("shared rejection")
+            .expect("original namespace is still exhausted")
             .is_rate_limited()
     );
     assert!(
