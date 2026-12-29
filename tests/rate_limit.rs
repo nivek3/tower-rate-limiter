@@ -929,7 +929,7 @@ fn draft11_policy_names_escape_structured_string_delimiters() {
 
 #[test]
 fn draft7_fields_include_policy_and_rate_limit_dictionaries() {
-    let policy = FixedWindow::new(FakeStore::default(), 1, Duration::from_secs(60)).expect("valid policy");
+    let policy = FixedWindow::new(FakeStore::default(), 11, Duration::from_secs(60)).expect("valid policy");
     let mut service = RateLimitLayer::builder(StaticKey("caller"))
         .rate_limit_fields(RateLimitFields::Draft7)
         .with_policy(policy)
@@ -938,8 +938,11 @@ fn draft7_fields_include_policy_and_rate_limit_dictionaries() {
         .layer(OkService::default());
 
     let response = call_service(&mut service, request()).expect("allowed response");
-    assert_header(&response, "RateLimit-Policy", "1;w=60");
-    assert_header(&response, "RateLimit", "limit=1, remaining=0, reset=60");
+    assert_header(&response, "RateLimit-Policy", "11;w=60");
+    assert_header(&response, "RateLimit", "limit=11, remaining=10, reset=60");
+
+    let response = call_service(&mut service, request()).expect("allowed response");
+    assert_header(&response, "RateLimit", "limit=11, remaining=9, reset=60");
 }
 
 #[test]
