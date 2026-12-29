@@ -232,6 +232,16 @@ mod tests {
     }
 
     #[test]
+    fn redis_transport_key_preserves_escaped_scoped_key() {
+        let key = "api%3Aread:用户%25%3A42";
+        assert_eq!(format_redis_key(None, REDIS_PREFIX, key), "rl:api%3Aread:用户%25%3A42");
+        assert_eq!(
+            format_redis_key(Some("tenant"), REDIS_PREFIX, key),
+            "tenant:rl:api%3Aread:用户%25%3A42"
+        );
+    }
+
+    #[test]
     fn window_must_be_representable_as_positive_redis_milliseconds() {
         assert!(matches!(
             checked_window_millis(Duration::ZERO),

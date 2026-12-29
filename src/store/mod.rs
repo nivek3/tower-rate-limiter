@@ -16,8 +16,8 @@ pub use memory_gcra::MemoryGcra;
 #[cfg(all(feature = "redis", any(feature = "runtime-tokio", feature = "runtime-smol")))]
 fn format_redis_key(namespace: Option<&str>, prefix: &str, key: &str) -> String {
     match namespace.filter(|value| !value.is_empty()) {
-        Some(namespace) => format!("{namespace}:{prefix}{key}"),
-        None => format!("{prefix}{key}"),
+        Some(namespace) => [namespace, ":", prefix, key].concat(),
+        None => [prefix, key].concat(),
     }
 }
 
