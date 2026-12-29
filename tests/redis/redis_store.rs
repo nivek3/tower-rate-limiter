@@ -30,12 +30,16 @@ where
 {
     let store = test_store(runtime, "fixed-window").await;
     let window = Duration::from_secs(5);
+    let other_window = Duration::from_secs(1);
 
     let first = store.increment(KEY, window).await.expect("first increment");
+    let other = store.increment("other", other_window).await.expect("independent key");
     sleep(Duration::from_millis(50)).await;
     let second = store.increment(KEY, window).await.expect("second increment");
 
     assert_eq!(first.used, 1);
+    assert_eq!(other.used, 1);
+    assert!(other.reset_after <= other_window);
     assert_eq!(second.used, 2);
     assert!(second.reset_after < first.reset_after);
 }
