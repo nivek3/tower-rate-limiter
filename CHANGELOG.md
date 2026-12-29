@@ -4,6 +4,41 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+## [0.2.0-alpha.2](https://github.com/nivek3/tower-rate-limiter/compare/v0.2.0-alpha.1...v0.2.0-alpha.2) - 2026-12-29
+
+### Fixed
+
+- release unused Tower readiness reservations before responding ([#80](https://github.com/nivek3/tower-rate-limiter/pull/80))
+- emit a single Retry-After on quota rejection ([#72](https://github.com/nivek3/tower-rate-limiter/pull/72))
+
+### Other
+
+- *(deps)* replace four yanked versions in Cargo.lock ([#98](https://github.com/nivek3/tower-rate-limiter/pull/98))
+- target alpha.2 in installation examples and correct the Axum allowlist guide ([#96](https://github.com/nivek3/tower-rate-limiter/pull/96))
+- simplify the Axum Redis example and clarify store cloning ([#94](https://github.com/nivek3/tower-rate-limiter/pull/94))
+- *(memory-gcra)* disable unused governor jitter dependencies ([#90](https://github.com/nivek3/tower-rate-limiter/pull/90))
+- skip temporary strings for plain Draft 11 policy names ([#86](https://github.com/nivek3/tower-rate-limiter/pull/86))
+- [**breaking**] length-prefix scoped keys and report formatting errors ([#88](https://github.com/nivek3/tower-rate-limiter/pull/88))
+- format client keys directly into the scoped key ([#84](https://github.com/nivek3/tower-rate-limiter/pull/84))
+- *(postgres)* share the GCRA namespace across clones and checks ([#82](https://github.com/nivek3/tower-rate-limiter/pull/82))
+- *(redis)* assemble transport keys in one allocation ([#78](https://github.com/nivek3/tower-rate-limiter/pull/78))
+- *(redis)* reuse the fixed-window Lua script across increments ([#76](https://github.com/nivek3/tower-rate-limiter/pull/76))
+- size rate limit fields before transferring header buffers ([#74](https://github.com/nivek3/tower-rate-limiter/pull/74))
+- share immutable policy names across decisions ([#70](https://github.com/nivek3/tower-rate-limiter/pull/70))
+- *(postgres)* allow time for burst checks across database round trips ([#68](https://github.com/nivek3/tower-rate-limiter/pull/68))
+- append escaped policy and client keys into one buffer ([#65](https://github.com/nivek3/tower-rate-limiter/pull/65))
+- separate fixed window decisions from future polling ([#63](https://github.com/nivek3/tower-rate-limiter/pull/63))
+- *(redis)* centralize GCRA reply tolerance checks ([#61](https://github.com/nivek3/tower-rate-limiter/pull/61))
+- clarify printable ASCII policy name boundaries ([#59](https://github.com/nivek3/tower-rate-limiter/pull/59))
+- *(redis)* share transport key formatting across adapters ([#57](https://github.com/nivek3/tower-rate-limiter/pull/57))
+- *(gcra)* make microsecond rounding explicit ([#55](https://github.com/nivek3/tower-rate-limiter/pull/55))
+- *(redis)* use checked conversion for fixed window milliseconds ([#53](https://github.com/nivek3/tower-rate-limiter/pull/53))
+- cover fractional and saturated rate limit header durations ([#51](https://github.com/nivek3/tower-rate-limiter/pull/51))
+- *(deps)* bump the cargo-dependencies group across 1 directory with 4 updates ([#49](https://github.com/nivek3/tower-rate-limiter/pull/49))
+- *(deps)* bump the cargo-dependencies group across 1 directory with 3 updates ([#46](https://github.com/nivek3/tower-rate-limiter/pull/46))
+- *(deps)* bump redis ([#43](https://github.com/nivek3/tower-rate-limiter/pull/43))
+- update author and repository references
+
 ## [0.2.0-alpha.1](https://github.com/nivek3/tower-rate-limiter/compare/v0.2.0-alpha.0...v0.2.0-alpha.1) - 2026-11-03
 
 ### Added
