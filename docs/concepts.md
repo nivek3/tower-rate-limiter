@@ -158,6 +158,5 @@ the instance while polling the policy check. The middleware calls that instance 
 allows the request or fails open. Cancelling the pending check drops the instance.
 
 On quota rejection or a fail-closed error, the middleware drops the ready instance before
-building the response. Even if the caller retains the completed future, the next request can
-acquire the released capacity. Applications should still apply timeouts and load shedding
-at the appropriate service boundaries.
+building the response. Retaining the completed future does not hold this reservation.
+Applications should still apply timeouts and load shedding at the appropriate service boundaries.

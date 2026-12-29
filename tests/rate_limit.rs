@@ -610,7 +610,7 @@ fn field_revisions_and_rounding_are_preserved() {
 #[derive(Debug)]
 struct ReadinessService {
     id: usize,
-    next_id: Arc<AtomicUsize>,
+    clones: Arc<AtomicUsize>,
     events: ReadinessEvents,
 }
 
@@ -622,7 +622,7 @@ impl ReadinessService {
         (
             Self {
                 id: 0,
-                next_id: Arc::new(AtomicUsize::new(1)),
+                clones: Arc::new(AtomicUsize::new(0)),
                 events: events.clone(),
             },
             events,
@@ -632,8 +632,8 @@ impl ReadinessService {
 impl Clone for ReadinessService {
     fn clone(&self) -> Self {
         Self {
-            id: self.next_id.fetch_add(1, Ordering::Relaxed),
-            next_id: self.next_id.clone(),
+            id: self.clones.fetch_add(1, Ordering::Relaxed) + 1,
+            clones: self.clones.clone(),
             events: self.events.clone(),
         }
     }
@@ -677,7 +677,7 @@ fn skipped_request_calls_the_ready_inner_immediately_without_cloning_it() {
     assert!(matches!(service.poll_ready(&mut cx), Poll::Ready(Ok(()))));
     let future = service.call(request());
     assert_eq!(*events.lock().expect("events"), vec![(0, "ready"), (0, "call")]);
-    assert_eq!(service.get_ref().next_id.load(Ordering::Relaxed), 1);
+    assert_eq!(service.get_ref().clones.load(Ordering::Relaxed), 0);
     assert_eq!(block_on(future).expect("response").status(), StatusCode::OK);
 }
 
