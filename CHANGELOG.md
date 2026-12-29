@@ -4,6 +4,12 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+## [0.2.0-alpha.3](https://github.com/nivek3/tower-rate-limiter/compare/v0.2.0-alpha.2...v0.2.0-alpha.3) - 2026-12-29
+
+### Fixed
+
+- *(redis)* accept zero TTL at fixed-window expiry ([#100](https://github.com/nivek3/tower-rate-limiter/pull/100))
+
 ### Fixed
 
 - Redis fixed windows now count requests when Redis reports zero milliseconds remaining,
