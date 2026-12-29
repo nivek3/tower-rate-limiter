@@ -54,7 +54,11 @@ tracing = { version = "0.1", default-features = false, features = [
 ], optional = true }
 
 moka = { version = "0.12", features = ["sync"], optional = true }
-governor = { version = "0.10.4", optional = true }
+governor = { version = "0.10.4", default-features = false, features = [
+	"std",
+	"dashmap",
+	"quanta",
+], optional = true }
 
 # optional dependencies
 redis = { version = "1", default-features = false, optional = true }
