@@ -1,6 +1,7 @@
 use std::{
     collections::HashMap,
     convert::Infallible,
+    fmt::{self, Write},
     future::{Future, Ready, ready},
     marker::PhantomData,
     pin::pin,
@@ -38,6 +39,21 @@ impl KeyExtractor for StaticKey {
         Ok(self.0.to_owned())
     }
 }
+
+#[derive(Clone, Copy)]
+struct DisplayKey(fn(&mut fmt::Formatter<'_>) -> fmt::Result);
+impl KeyExtractor for DisplayKey {
+    type Key = Self;
+    fn extract<B>(&self, _: &Request<B>) -> Result<Self, RateLimitError> {
+        Ok(*self)
+    }
+}
+impl fmt::Display for DisplayKey {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        (self.0)(f)
+    }
+}
+
 #[derive(Clone, Copy)]
 struct FailingKey;
 impl KeyExtractor for FailingKey {
@@ -338,7 +354,7 @@ fn request_flow_resolves_key_then_policy() {
 }
 
 #[test]
-fn policy_receives_escaped_scoped_and_encoded_key() {
+fn policy_receives_escaped_scoped_and_encoded_key_from_fragmented_display() {
     #[derive(Clone)]
     struct CapturingPolicy(Arc<Mutex<Vec<String>>>);
     impl RateLimitPolicy for CapturingPolicy {
@@ -354,7 +370,13 @@ fn policy_receives_escaped_scoped_and_encoded_key() {
         }
     }
     let keys = Arc::new(Mutex::new(Vec::new()));
-    let mut service = RateLimitLayer::builder(StaticKey("c%d:e"))
+    let client = DisplayKey(|f| {
+        f.write_str("")?;
+        f.write_str("用户%")?;
+        f.write_char(':')?;
+        f.write_char('λ')
+    });
+    let mut service = RateLimitLayer::builder(client)
         .policy_name("a:b")
         .with_key_encoder(|key| format!("encoded:{key}"))
         .with_policy(CapturingPolicy(keys.clone()))
@@ -362,7 +384,7 @@ fn policy_receives_escaped_scoped_and_encoded_key() {
         .expect("layer")
         .layer(OkService::default());
     call_service(&mut service, request()).expect("allowed");
-    assert_eq!(keys.lock().expect("keys").as_slice(), ["encoded:a%3Ab:c%25d%3Ae"]);
+    assert_eq!(keys.lock().expect("keys").as_slice(), ["encoded:a%3Ab:用户%25%3Aλ"]);
 }
 
 #[test]
@@ -762,7 +784,7 @@ fn empty_client_keys_are_passed_to_the_fixed_window_store() {
     let store = FakeStore::default();
     let stored_keys = Arc::clone(&store.counts);
     let policy = FixedWindow::new(store, 1, Duration::from_secs(60)).expect("valid policy");
-    let mut service = RateLimitLayer::builder(StaticKey(""))
+    let mut service = RateLimitLayer::builder(DisplayKey(|_| Ok(())))
         .with_policy(policy)
         .build()
         .expect("valid layer")

@@ -76,7 +76,7 @@ where
             },
         };
 
-        let mut key = make_key(&self.config.policy_name, &client_key.to_string());
+        let mut key = make_key(&self.config.policy_name, &client_key);
         if let Some(encoder) = self.config.key_encoder.as_ref() {
             key = encoder(&key);
         }

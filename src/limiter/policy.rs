@@ -1,6 +1,11 @@
 //! Algorithm-independent Policy Decisions and response metadata.
 
-use std::{future::Future, sync::Arc, time::Duration};
+use std::{
+    fmt::{self, Write},
+    future::Future,
+    sync::Arc,
+    time::Duration,
+};
 
 use http::Request;
 
@@ -160,12 +165,41 @@ impl ResponseMetadata {
 }
 
 /// Build the scoped Client Key passed to a [`RateLimitPolicy`].
-pub(super) fn make_key(policy_name: &str, client_key: &str) -> String {
-    let mut key = String::with_capacity(policy_name.len() + 1 + client_key.len());
-    append_key_part(&mut key, policy_name);
-    key.push(':');
-    append_key_part(&mut key, client_key);
-    key
+pub(super) fn make_key(policy_name: &str, client_key: impl fmt::Display) -> String {
+    let mut writer = ScopedKeyWriter {
+        policy_name,
+        key: String::new(),
+    };
+    write!(writer, "{client_key}").expect("a Display implementation returned an error unexpectedly");
+    writer.ensure_prefix(0); // Display may finish without writing anything.
+    writer.key
+}
+
+struct ScopedKeyWriter<'a> {
+    policy_name: &'a str,
+    key: String,
+}
+
+impl ScopedKeyWriter<'_> {
+    fn ensure_prefix(&mut self, first_chunk_len: usize) {
+        if self.key.is_empty() {
+            // IPv4 may arrive in fragments, while a string key usually arrives in one write.
+            let client_len = first_chunk_len.max("255.255.255.255".len());
+            self.key.reserve(self.policy_name.len() + 1 + client_len);
+            append_key_part(&mut self.key, self.policy_name);
+            self.key.push(':');
+        }
+    }
+}
+
+impl Write for ScopedKeyWriter<'_> {
+    fn write_str(&mut self, value: &str) -> fmt::Result {
+        if !value.is_empty() {
+            self.ensure_prefix(value.len());
+            append_key_part(&mut self.key, value);
+        }
+        Ok(())
+    }
 }
 
 fn append_key_part(key: &mut String, value: &str) {
