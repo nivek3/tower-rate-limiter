@@ -68,7 +68,11 @@ where
         // Keep the ready instance for the policy check, leaving a clone for the next poll_ready.
         let replacement = self.inner.clone();
         let inner = std::mem::replace(&mut self.inner, replacement);
-        let client_key = match self.key_extractor.extract(&request) {
+        let mut key = match self
+            .key_extractor
+            .extract(&request)
+            .and_then(|client_key| make_key(&self.config.policy_name, client_key))
+        {
             Ok(key) => key,
             Err(error) => {
                 drop(inner);
@@ -76,7 +80,6 @@ where
             },
         };
 
-        let mut key = make_key(&self.config.policy_name, &client_key);
         if let Some(encoder) = self.config.key_encoder.as_ref() {
             key = encoder(&key);
         }

@@ -22,7 +22,11 @@ of that kind.
 
 ## Policy identity and state sharing
 
-Before calling the policy, the middleware scopes the extracted client key with the policy name.
+Before encoding or charging, the middleware builds `<name byte length>:<policy name>:<client key>`.
+For example, policy `a:b` and client `c` yield `3:a:b:c`, while policy `a` and client `b:c` yield
+`1:a:b:c`. This format changes the keys used by earlier versions. Existing counters do not carry
+over automatically.
+
 Layers intentionally share state only when all of these match:
 
 - the same policy instance or logically shared policy backend;
@@ -42,7 +46,8 @@ without calling the inner service.
 
 `PolicyFailureMode::Allow` favors availability. When a policy returns an error, the inner service
 is called without `RateLimitContext` or rate-limit fields because no trustworthy Decision exists.
-Client-key failures never fail open.
+Client-key failures never fail open. If the client key's `Display` implementation returns a formatting
+error, the response factory receives a key error with code `key_format_failed` (HTTP 500 by default).
 
 Enable the `tracing` Cargo feature to emit an event for every policy failure. Events default to
 `WARN`; configure a policy with `.policy_failure_tracing_level(tracing::Level::ERROR)` when another

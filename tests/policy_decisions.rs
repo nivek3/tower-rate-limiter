@@ -27,7 +27,7 @@ impl RateLimitPolicy for AlwaysAllow {
     type Future = Ready<Result<Decision, RateLimitError>>;
 
     fn check(&self, key: String) -> Self::Future {
-        assert_eq!(key, "api:caller");
+        assert_eq!(key, "3:api:caller");
         ready(Ok(Decision::allowed(
             2,
             Duration::from_secs(60),
