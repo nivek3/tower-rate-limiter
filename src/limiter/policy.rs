@@ -165,51 +165,12 @@ impl ResponseMetadata {
 }
 
 /// Build the scoped Client Key passed to a [`RateLimitPolicy`].
-pub(super) fn make_key(policy_name: &str, client_key: impl fmt::Display) -> String {
-    let mut writer = ScopedKeyWriter {
-        policy_name,
-        key: String::new(),
-    };
-    write!(writer, "{client_key}").expect("a Display implementation returned an error unexpectedly");
-    writer.ensure_prefix(0); // Display may finish without writing anything.
-    writer.key
-}
-
-struct ScopedKeyWriter<'a> {
-    policy_name: &'a str,
-    key: String,
-}
-
-impl ScopedKeyWriter<'_> {
-    fn ensure_prefix(&mut self, first_chunk_len: usize) {
-        if self.key.is_empty() {
-            // IPv4 may arrive in fragments, while a string key usually arrives in one write.
-            let client_capacity = first_chunk_len.max("255.255.255.255".len());
-            self.key.reserve(self.policy_name.len() + 1 + client_capacity);
-            append_key_part(&mut self.key, self.policy_name);
-            self.key.push(':');
-        }
-    }
-}
-
-impl Write for ScopedKeyWriter<'_> {
-    fn write_str(&mut self, value: &str) -> fmt::Result {
-        if !value.is_empty() {
-            self.ensure_prefix(value.len());
-            append_key_part(&mut self.key, value);
-        }
-        Ok(())
-    }
-}
-
-fn append_key_part(key: &mut String, value: &str) {
-    let mut start = 0;
-    for (index, delimiter) in value.match_indices(['%', ':']) {
-        key.push_str(&value[start..index]);
-        key.push_str(if delimiter == "%" { "%25" } else { "%3A" });
-        start = index + delimiter.len();
-    }
-    key.push_str(&value[start..]);
+pub(super) fn make_key(policy_name: &str, client_key: impl fmt::Display) -> Result<String, RateLimitError> {
+    // Allow for two length digits, two separators and a hyphenated UUID.
+    let mut key = String::with_capacity(policy_name.len() + 40);
+    write!(key, "{}:{policy_name}:{client_key}", policy_name.len())
+        .map_err(|_| RateLimitError::Key("key_format_failed".into(), "failed to format client key".into()))?;
+    Ok(key)
 }
 
 /// Append the public Policy projection to the request extensions.

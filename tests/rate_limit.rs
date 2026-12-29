@@ -284,7 +284,12 @@ impl ResponseFactory<Vec<u8>, Vec<u8>> for ReasonFactory {
                 assert_policy_decision(&policy_decision, "default-policy", 0, 0, Duration::from_secs(60));
                 StatusCode::IM_A_TEAPOT
             },
-            ResponseReason::Error(RateLimitError::Key(_, _)) => StatusCode::BAD_REQUEST,
+            ResponseReason::Error(RateLimitError::Key(code, _)) => {
+                return Response::builder()
+                    .status(StatusCode::BAD_REQUEST)
+                    .body(code.into_bytes())
+                    .expect("response");
+            },
             ResponseReason::Error(RateLimitError::Policy(_, _)) => StatusCode::NOT_ACCEPTABLE,
         };
         Response::builder().status(status).body(Vec::new()).expect("response")
@@ -354,7 +359,33 @@ fn request_flow_resolves_key_then_policy() {
 }
 
 #[test]
-fn policy_receives_escaped_scoped_and_encoded_key_from_fragmented_display() {
+fn client_key_format_failure_rejects_before_encoding_or_charging() {
+    let client = DisplayKey(|f| {
+        f.write_str("partial")?;
+        Err(fmt::Error)
+    });
+    let events = Arc::new(Mutex::new(Vec::new()));
+    let calls = Arc::new(AtomicUsize::new(0));
+    let drops = Arc::new(AtomicUsize::new(0));
+    let mut service = RateLimitLayer::builder(client)
+        .with_key_encoder(|_| panic!("partial key reached encoder"))
+        .with_policy(Ordered(events.clone()))
+        .policy_failure_mode(PolicyFailureMode::Allow)
+        .build()
+        .expect("layer")
+        .layer(DropTrackingService {
+            calls: calls.clone(),
+            drops: drops.clone(),
+        });
+
+    assert_eq!(call_status(&mut service), StatusCode::INTERNAL_SERVER_ERROR);
+    assert!(events.lock().expect("events").is_empty());
+    assert_eq!(calls.load(Ordering::Relaxed), 0);
+    assert_eq!(drops.load(Ordering::Relaxed), 1);
+}
+
+#[test]
+fn policy_receives_length_prefixed_and_encoded_key_from_fragmented_display() {
     #[derive(Clone)]
     struct CapturingPolicy(Arc<Mutex<Vec<String>>>);
     impl RateLimitPolicy for CapturingPolicy {
@@ -369,8 +400,10 @@ fn policy_receives_escaped_scoped_and_encoded_key_from_fragmented_display() {
             )))
         }
     }
+    static DISPLAY_CALLS: AtomicUsize = AtomicUsize::new(0);
     let keys = Arc::new(Mutex::new(Vec::new()));
     let client = DisplayKey(|f| {
+        DISPLAY_CALLS.fetch_add(1, Ordering::Relaxed);
         f.write_str("")?;
         f.write_str("用户%")?;
         f.write_char(':')?;
@@ -384,7 +417,8 @@ fn policy_receives_escaped_scoped_and_encoded_key_from_fragmented_display() {
         .expect("layer")
         .layer(OkService::default());
     call_service(&mut service, request()).expect("allowed");
-    assert_eq!(keys.lock().expect("keys").as_slice(), ["encoded:a%3Ab:用户%25%3Aλ"]);
+    assert_eq!(DISPLAY_CALLS.load(Ordering::Relaxed), 1);
+    assert_eq!(keys.lock().expect("keys").as_slice(), ["encoded:3:a:b:用户%:λ"]);
 }
 
 #[test]
@@ -791,7 +825,12 @@ fn empty_client_keys_are_passed_to_the_fixed_window_store() {
         .layer(OkService::default());
 
     assert_eq!(call_status(&mut service), StatusCode::OK);
-    assert!(stored_keys.lock().expect("store lock").contains_key("default-policy:"));
+    assert!(
+        stored_keys
+            .lock()
+            .expect("store lock")
+            .contains_key("14:default-policy:")
+    );
 }
 
 #[test]
@@ -859,6 +898,16 @@ fn custom_response_factory_decides_how_to_handle_key_errors() {
         .layer(OkService::default());
 
     assert_eq!(call_status(&mut service), StatusCode::BAD_REQUEST);
+
+    let mut service = RateLimitLayer::builder(DisplayKey(|_| Err(fmt::Error)))
+        .with_policy(FailingPolicy)
+        .response_factory(ReasonFactory)
+        .build()
+        .expect("valid layer")
+        .layer(OkService::default());
+    let response = call_service(&mut service, request()).expect("response");
+    assert_eq!(response.status(), StatusCode::BAD_REQUEST);
+    assert_eq!(response.body(), b"key_format_failed");
 }
 
 #[test]
@@ -874,32 +923,31 @@ fn scoped_key_is_raw_without_a_key_encoder() {
         .layer(OkService::default());
 
     call_service(&mut service, request()).expect("allowed response");
-    assert!(stored_keys.lock().expect("store lock").contains_key("api:caller"));
+    assert!(stored_keys.lock().expect("store lock").contains_key("3:api:caller"));
 }
 
 #[test]
-fn scoped_key_escapes_colons_and_percents_before_fixed_window_store() {
-    let store = FakeStore::default();
-    let stored_keys = Arc::clone(&store.counts);
-    let policy = FixedWindow::new(store, 1, Duration::from_secs(60)).expect("valid policy");
-    let mut service = RateLimitLayer::builder(StaticKey("c%d:e"))
-        .policy_name("a:b")
-        .with_policy(policy)
-        .build()
-        .expect("valid layer")
-        .layer(OkService::default());
-
-    call_service(&mut service, request()).expect("allowed response");
-    assert!(stored_keys.lock().expect("store lock").contains_key("a%3Ab:c%25d%3Ae"));
+fn colons_in_policy_and_client_keys_do_not_merge_fixed_window_usage() {
+    let policy = FixedWindow::new(FakeStore::default(), 1, Duration::from_secs(60)).expect("valid policy");
+    for (name, client) in [("a:b", "c"), ("a", "b:c")] {
+        let mut service = RateLimitLayer::builder(StaticKey(client))
+            .policy_name(name)
+            .with_policy(policy.clone())
+            .build()
+            .expect("valid layer")
+            .layer(OkService::default());
+        assert_eq!(call_status(&mut service), StatusCode::OK);
+        assert_eq!(call_status(&mut service), StatusCode::TOO_MANY_REQUESTS);
+    }
 }
 
 #[test]
 fn scoped_keys_preserve_literal_escapes_and_unicode() {
     for (name, client, expected) in [
-        ("%3A", "用户%:λ", "%253A:用户%25%3Aλ"),
-        ("a:%", ":%:", "a%3A%25:%3A%25%3A"),
-        ("api", "2001:db8::1", "api:2001%3Adb8%3A%3A1"),
-        ("%", "", "%25:"),
+        ("%3A", "用户%:λ", "3:%3A:用户%:λ"),
+        ("a:%", ":%:", "3:a:%::%:"),
+        ("api", "2001:db8::1", "3:api:2001:db8::1"),
+        ("%", "", "1:%:"),
     ] {
         let store = FakeStore::default();
         let keys = Arc::clone(&store.counts);
