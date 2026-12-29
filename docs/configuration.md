@@ -22,10 +22,11 @@ of that kind.
 
 ## Policy identity and state sharing
 
-Before encoding or charging, the middleware builds `<name byte length>:<policy name>:<client key>`.
+In `0.2.0-alpha.2`, the middleware builds `<name byte length>:<policy name>:<client key>` before
+encoding or charging.
 For example, policy `a:b` and client `c` yield `3:a:b:c`, while policy `a` and client `b:c` yield
-`1:a:b:c`. This format changes the keys used by earlier versions. Existing counters do not carry
-over automatically.
+`1:a:b:c`. Version `0.2.0-alpha.1` escaped `%` and `:` in each part and joined them with `:`.
+Existing counters do not carry over automatically.
 
 Layers intentionally share state only when all of these match:
 
@@ -61,7 +62,7 @@ event level:
 
 ```toml
 [dependencies]
-tower-rate-limiter = { version = "0.2", features = ["tracing"] }
+tower-rate-limiter = { version = "0.2.0-alpha.2", features = ["tracing"] }
 tracing = "0.1"
 ```
 

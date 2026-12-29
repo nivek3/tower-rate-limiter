@@ -18,7 +18,7 @@ Enable Axum integration together with the default in-memory fixed-window store:
 
 ```toml
 [dependencies]
-tower-rate-limiter = { version = "0.2", features = ["axum", "memory"] }
+tower-rate-limiter = { version = "0.2.0-alpha.2", features = ["axum", "memory"] }
 ```
 
 `IpKeyExtractor` reads Axum's `ConnectInfo<SocketAddr>` as the peer address.
@@ -64,7 +64,7 @@ Enable Redis when multiple processes need to share usage:
 
 ```toml
 [dependencies]
-tower-rate-limiter = { version = "0.2", default-features = false, features = ["redis", "runtime-tokio"] }
+tower-rate-limiter = { version = "0.2.0-alpha.2", default-features = false, features = ["redis", "runtime-tokio"] }
 ```
 
 `RedisStore` implements `FixedWindowStore` and accepts an already established

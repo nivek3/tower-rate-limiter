@@ -16,9 +16,11 @@ Keyed HTTP rate limiting middleware for [Tower](https://github.com/tower-rs/towe
 
 The default feature includes the process-local `MemoryStore`. Rust 1.96 or newer is required.
 
+These examples target `0.2.0-alpha.2`. If it isn't available on crates.io yet, use `0.2.0-alpha.1`.
+
 ```toml
 [dependencies]
-tower-rate-limiter = "0.2"
+tower-rate-limiter = "0.2.0-alpha.2"
 tower = "0.5"
 ```
 
@@ -69,7 +71,7 @@ or external-service dependency.
 
 ```toml
 [dependencies]
-tower-rate-limiter = { version = "0.2", default-features = false, features = ["memory-gcra"] }
+tower-rate-limiter = { version = "0.2.0-alpha.2", default-features = false, features = ["memory-gcra"] }
 ```
 
 ```rust
@@ -99,7 +101,7 @@ requires Redis 3.2 or newer.
 ```toml
 [dependencies]
 redis = "1"
-tower-rate-limiter = { version = "0.2", default-features = false, features = ["redis-gcra", "runtime-tokio"] }
+tower-rate-limiter = { version = "0.2.0-alpha.2", default-features = false, features = ["redis-gcra", "runtime-tokio"] }
 ```
 
 ```rust
@@ -135,7 +137,7 @@ through SQLx.
 ```toml
 [dependencies]
 sqlx = { version = "0.9", default-features = false, features = ["postgres", "runtime-tokio"] }
-tower-rate-limiter = { version = "0.2", default-features = false, features = ["postgres-gcra"] }
+tower-rate-limiter = { version = "0.2.0-alpha.2", default-features = false, features = ["postgres-gcra"] }
 ```
 
 ```rust

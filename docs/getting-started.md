@@ -5,11 +5,13 @@ the first working layer; the same layer can later be applied to an Axum router.
 
 ## 1. Add the dependency
 
+These examples target `0.2.0-alpha.2`. If it isn't available on crates.io yet, use `0.2.0-alpha.1`.
+
 The default feature enables the in-memory `FixedWindowStore`:
 
 ```toml
 [dependencies]
-tower-rate-limiter = "0.2"
+tower-rate-limiter = "0.2.0-alpha.2"
 ```
 
 The crate requires Rust 1.96 or newer.
