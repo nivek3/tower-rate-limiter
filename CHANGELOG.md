@@ -4,10 +4,36 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+## [0.2.0](https://github.com/nivek3/tower-rate-limiter/compare/v0.1.6...v0.2.0) - 2026-12-29
+
+### Added
+
+- Choose fixed windows or continuously replenishing GCRA quotas through `with_policy`.
+  GCRA supports memory, Redis and PostgreSQL. PostgreSQL users must apply
+  `migrations/postgres/0001_gcra.sql` before serving requests.
+- Implement `RateLimitPolicy` to return a `Decision` for each client key. Allowed requests
+  expose the named decisions through `RateLimitContext::decisions()`.
+
+### Breaking changes and migration
+
+- Replace `.with_store(store).limit(n).window(duration)` with
+  `.with_policy(FixedWindow::new(store, n, duration)?)`. Custom stores now implement
+  `FixedWindowStore` and return `FixedWindowUsage`. Custom policies replace `LimitProvider`.
+- Replace `StoreFailureMode`, `store_failure_mode` and `RateLimitError::Store` with
+  `PolicyFailureMode`, `policy_failure_mode` and `RateLimitError::Policy`.
+- Use `RateLimitContext::decisions()` in place of `policies()`. Custom response factories
+  now receive a `PolicyDecision` on quota rejection.
+- Scoped keys now start with the byte length of the policy name. When upgrading from 0.1.6,
+  alpha.0 or alpha.1, review custom key encoders and switch replicas together to avoid splitting
+  counters. The format is unchanged from alpha.2 ([#88](https://github.com/nivek3/tower-rate-limiter/pull/88)).
+
 ### Fixed
 
-- Redis fixed windows now count requests when Redis reports zero milliseconds remaining,
-  avoiding a spurious HTTP 503 at the expiry boundary in both transaction and Lua modes.
+- Redis fixed windows keep the charge when the remaining TTL reaches zero, avoiding an HTTP 503
+  in transaction and Lua modes ([#100](https://github.com/nivek3/tower-rate-limiter/pull/100)).
+- Quota rejections emit a single `Retry-After` header. The middleware releases unused Tower
+  readiness reservations before responding ([#72](https://github.com/nivek3/tower-rate-limiter/pull/72),
+  [#80](https://github.com/nivek3/tower-rate-limiter/pull/80)).
 
 ## [0.2.0-alpha.2](https://github.com/nivek3/tower-rate-limiter/compare/v0.2.0-alpha.1...v0.2.0-alpha.2) - 2026-12-29
 

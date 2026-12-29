@@ -22,11 +22,15 @@ of that kind.
 
 ## Policy identity and state sharing
 
-In `0.2.0-alpha.2`, the middleware builds `<name byte length>:<policy name>:<client key>` before
-encoding or charging.
+The middleware builds `<name byte length>:<policy name>:<client key>` before encoding or charging.
 For example, policy `a:b` and client `c` yield `3:a:b:c`, while policy `a` and client `b:c` yield
-`1:a:b:c`. Version `0.2.0-alpha.1` escaped `%` and `:` in each part and joined them with `:`.
-Existing counters do not carry over automatically.
+`1:a:b:c`.
+
+**Upgrading to 0.2.0.** The key format is unchanged from `0.2.0-alpha.2`. Version `0.1.6`
+and the first two 0.2 alphas escaped `%` and `:` in each part and joined them with `:`.
+When upgrading from those versions, check any custom key encoder and plan for fresh counters.
+Old and new replicas can charge separate counters for the same client even when they share
+a database. Coordinate the switch across replicas and verify the shared quota after rollout.
 
 Layers intentionally share state only when all of these match:
 
@@ -62,7 +66,7 @@ event level:
 
 ```toml
 [dependencies]
-tower-rate-limiter = { version = "0.2.0-alpha.2", features = ["tracing"] }
+tower-rate-limiter = { version = "0.2.0", features = ["tracing"] }
 tracing = "0.1"
 ```
 

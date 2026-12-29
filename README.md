@@ -14,47 +14,72 @@ Keyed HTTP rate limiting middleware for [Tower](https://github.com/tower-rs/towe
 
 ## Quick start
 
-The default feature includes the process-local `MemoryStore`. Rust 1.96 or newer is required.
-
-These examples target `0.2.0-alpha.2`. If it isn't available on crates.io yet, use `0.2.0-alpha.1`.
+Use Rust 1.96 or newer. The default `memory` feature includes `MemoryStore`. This example
+uses Tokio to send three requests to a Tower service in the same process.
 
 ```toml
 [dependencies]
-tower-rate-limiter = "0.2.0-alpha.2"
-tower = "0.5"
+tower-rate-limiter = "0.2.0"
+http = "1"
+tokio = { version = "1", features = ["macros", "rt"] }
+tower = { version = "0.5", features = ["util"] }
 ```
 
-Construct a fixed-window policy and layer it around a Tower service:
+Put this in `src/main.rs` and run `cargo run`. The policy allows two requests per IP
+in a 60-second window.
 
 ```rust
-use std::time::Duration;
-use tower::Layer;
+use std::{convert::Infallible, error::Error, net::SocketAddr, time::Duration};
+use http::{Request, Response};
+use tower::{Layer, ServiceExt, service_fn};
 use tower_rate_limiter::{FixedWindow, IpKeyExtractor, MemoryStore, RateLimitLayer};
 
-let limiter = RateLimitLayer::builder(IpKeyExtractor::new())
-    .policy_name("public-api")
-    .with_policy(FixedWindow::new(MemoryStore::new(), 100, Duration::from_secs(60))?)
-    .build()
-    .expect("valid rate-limit policy");
+#[tokio::main(flavor = "current_thread")]
+async fn main() -> Result<(), Box<dyn Error>> {
+    let policy = FixedWindow::new(MemoryStore::new(), 2, Duration::from_secs(60))?;
+    let limiter = RateLimitLayer::builder(IpKeyExtractor::new())
+        .policy_name("public-api")
+        .with_policy(policy)
+        .build()?;
+    let service = limiter.layer(service_fn(|_: Request<()>| async {
+        Ok::<_, Infallible>(Response::new(()))
+    }));
 
-let service = limiter.layer(inner_service);
+    let peer: SocketAddr = "127.0.0.1:8080".parse()?;
+    for _ in 0..3 {
+        let request = Request::builder().extension(peer).body(())?;
+        let response = service.clone().oneshot(request).await?;
+        println!("{}", response.status());
+    }
+    Ok(())
+}
 ```
 
-This policy allows 100 requests per peer IP in each 60-second fixed window. The next request
-receives `429 Too Many Requests` with `Retry-After`. See the
-[quick-start guide](https://nivek3.github.io/tower-rate-limiter/getting-started.html) for a
-complete runnable example.
+You should see `200 OK` twice, then `429 Too Many Requests`. The rejected response includes
+`Retry-After`. The example supplies the peer address that `IpKeyExtractor` reads from request
+extensions. See the [Axum example](examples/axum_memory.rs) for a server using `ConnectInfo`.
 
 > `MemoryStore` keeps fixed-window counters in one process. Use `RedisStore` with
 > `FixedWindow`, or another shared `RateLimitPolicy`, when several application instances must
 > enforce the same quota.
 
+## Upgrading to 0.2
+
+From 0.1.x, replace `.with_store(store).limit(n).window(duration)` with
+`.with_policy(FixedWindow::new(store, n, duration)?)`. Custom stores now implement
+`FixedWindowStore`. For dynamic quotas, implement `RateLimitPolicy` in place of `LimitProvider`.
+The policy receives a scoped client key, so extract any request-specific identity first.
+
+Upgrading from 0.1.6, alpha.0 or alpha.1 changes the keys used for shared counters and custom
+encoders. Review the [migration notes](https://nivek3.github.io/tower-rate-limiter/configuration.html#policy-identity-and-state-sharing)
+before rollout. The key format is unchanged from `0.2.0-alpha.2`.
+
 ## GCRA backends
 
-GCRA replenishes quota continuously rather than at a fixed-window boundary. `GcraQuota` is shared
-by the included adapters: `rate` requests replenish over `period`, and `burst` is the total
-immediate capacity of a fresh client key (not extra capacity added to `rate`). Every built-in GCRA
-adapter charges exactly one request per check.
+The Generic Cell Rate Algorithm (GCRA) replenishes quota continuously. All three adapters use
+`GcraQuota`. A key regains `rate` requests over `period`, up to a maximum of `burst` requests.
+For example, the policies below let a fresh key make 20 requests immediately and then regain
+one request every 600 ms. Every built-in GCRA adapter charges one request per check.
 
 `GcraQuota` rounds its emission interval **up** to whole microseconds so quota rounding itself
 does not increase the configured rate. Redis retains upstream floating-point arithmetic and can
@@ -71,7 +96,7 @@ or external-service dependency.
 
 ```toml
 [dependencies]
-tower-rate-limiter = { version = "0.2.0-alpha.2", default-features = false, features = ["memory-gcra"] }
+tower-rate-limiter = { version = "0.2.0", default-features = false, features = ["memory-gcra"] }
 ```
 
 ```rust
@@ -101,7 +126,7 @@ requires Redis 3.2 or newer.
 ```toml
 [dependencies]
 redis = "1"
-tower-rate-limiter = { version = "0.2.0-alpha.2", default-features = false, features = ["redis-gcra", "runtime-tokio"] }
+tower-rate-limiter = { version = "0.2.0", default-features = false, features = ["redis-gcra", "runtime-tokio"] }
 ```
 
 ```rust
@@ -137,7 +162,7 @@ through SQLx.
 ```toml
 [dependencies]
 sqlx = { version = "0.9", default-features = false, features = ["postgres", "runtime-tokio"] }
-tower-rate-limiter = { version = "0.2.0-alpha.2", default-features = false, features = ["postgres-gcra"] }
+tower-rate-limiter = { version = "0.2.0", default-features = false, features = ["postgres-gcra"] }
 ```
 
 ```rust
