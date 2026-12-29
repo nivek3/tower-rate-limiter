@@ -78,13 +78,11 @@ async fn main() -> Result<(), Box<dyn Error>> {
 
     let global_limiter = RateLimitLayer::builder(IpKeyExtractor::new())
         .policy_name("global-limit")
-        .with_key_encoder(|k| k.to_string())
         .with_policy(FixedWindow::new(store.clone(), 10, Duration::from_secs(60))?)
         .build()?;
 
     let user_limiter = RateLimitLayer::builder(UserIdKeyExtractor)
         .policy_name("user-limit")
-        .with_key_encoder(|k| k.to_string())
         .response_factory(AuthResponseFactory)
         .with_policy(FixedWindow::new(store, 3, Duration::from_secs(60))?)
         .build()?;
