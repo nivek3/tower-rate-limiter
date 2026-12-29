@@ -17,7 +17,7 @@ Enable it with one supported async runtime:
 ```toml
 [dependencies]
 redis = "1"
-tower-rate-limiter = { version = "0.2", default-features = false, features = ["redis-gcra", "runtime-tokio"] }
+tower-rate-limiter = { version = "0.2.0-alpha.2", default-features = false, features = ["redis-gcra", "runtime-tokio"] }
 ```
 
 For Smol, replace `runtime-tokio` with `runtime-smol`. The application owns Redis URL parsing,
