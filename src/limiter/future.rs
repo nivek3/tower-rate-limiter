@@ -9,6 +9,7 @@ use std::{
 
 use http::{Request, Response};
 use pin_project_lite::pin_project;
+use tower_service::Service;
 
 use super::{
     RateLimitConfig, RateLimitError,
@@ -20,19 +21,27 @@ use super::{
 pin_project! {
     #[project = StateProj]
     #[project_replace = StateProjReplace]
-    enum State<ReqBody, PolicyFut, InnerFut> {
+    enum State<ReqBody, Inner, P, F>
+    where
+        Inner: Service<Request<ReqBody>>,
+        P: RateLimitPolicy,
+    {
         Policy {
             #[pin]
-            future: PolicyFut,
+            future: P::Future,
             request: Request<ReqBody>,
+            inner: Inner,
+            config: Arc<RateLimitConfig>,
+            factory: F,
         },
         Inner {
             #[pin]
-            future: InnerFut,
+            future: Inner::Future,
             metadata: Option<ResponseMetadata>,
         },
         Ready {
             response: MiddlewareResponse<ReqBody>,
+            factory: F,
         },
         Done,
     }
@@ -41,21 +50,18 @@ pin_project! {
 pin_project! {
     /// Response future for [`super::RateLimit`].
     pub struct ResponseFuture<ReqBody, Inner, P, F>
-        where
-        Inner: tower_service::Service<Request<ReqBody>>,
+    where
+        Inner: Service<Request<ReqBody>>,
         P: RateLimitPolicy,
     {
         #[pin]
-        state: State<ReqBody, P::Future, Inner::Future>,
-        inner: Inner,
-        config: Arc<RateLimitConfig>,
-        factory: F,
+        state: State<ReqBody, Inner, P, F>,
     }
 }
 
 impl<ReqBody, Inner, P, F> ResponseFuture<ReqBody, Inner, P, F>
 where
-    Inner: tower_service::Service<Request<ReqBody>>,
+    Inner: Service<Request<ReqBody>>,
     P: RateLimitPolicy,
 {
     pub(crate) fn new(
@@ -66,49 +72,35 @@ where
         factory: F,
     ) -> Self {
         Self {
-            state: State::Policy { request, future },
-            inner,
-            config,
-            factory,
+            state: State::Policy {
+                request,
+                future,
+                inner,
+                config,
+                factory,
+            },
         }
     }
 
-    pub(crate) fn error(
-        request: Request<ReqBody>,
-        error: RateLimitError,
-        inner: Inner,
-        config: Arc<RateLimitConfig>,
-        factory: F,
-    ) -> Self {
+    pub(crate) fn error(request: Request<ReqBody>, error: RateLimitError, factory: F) -> Self {
         Self {
             state: State::Ready {
                 response: MiddlewareResponse::Error(request, error),
+                factory,
             },
-            inner,
-            config,
-            factory,
         }
     }
 
-    pub(crate) fn skipped(
-        request: Request<ReqBody>,
-        mut inner: Inner,
-        config: Arc<RateLimitConfig>,
-        factory: F,
-    ) -> Self {
-        let future = inner.call(request);
+    pub(crate) fn skipped(future: Inner::Future) -> Self {
         Self {
             state: State::Inner { future, metadata: None },
-            inner,
-            config,
-            factory,
         }
     }
 }
 
 impl<ReqBody, ResBody, Inner, P, F> Future for ResponseFuture<ReqBody, Inner, P, F>
 where
-    Inner: tower_service::Service<Request<ReqBody>, Response = Response<ResBody>>,
+    Inner: Service<Request<ReqBody>, Response = Response<ResBody>>,
     P: RateLimitPolicy,
     F: ResponseFactory<ReqBody, ResBody>,
 {
@@ -121,7 +113,13 @@ where
             match this.state.as_mut().project() {
                 StateProj::Policy { future, .. } => {
                     let result = ready!(future.poll(cx));
-                    let StateProjReplace::Policy { request, .. } = this.state.as_mut().project_replace(State::Done)
+                    let StateProjReplace::Policy {
+                        request,
+                        mut inner,
+                        config,
+                        factory,
+                        ..
+                    } = this.state.as_mut().project_replace(State::Done)
                     else {
                         unreachable!("rate-limit future state changed while polling Policy")
                     };
@@ -131,33 +129,35 @@ where
                             #[cfg(feature = "tracing")]
                             trace_policy_failure(
                                 &error,
-                                this.config.policy_failure_mode,
-                                &this.config.policy_name,
-                                this.config.policy_failure_tracing_level,
+                                config.policy_failure_mode,
+                                &config.policy_name,
+                                config.policy_failure_tracing_level,
                             );
-                            if this.config.policy_failure_mode == PolicyFailureMode::Allow {
+                            if config.policy_failure_mode == PolicyFailureMode::Allow {
                                 State::Inner {
-                                    future: this.inner.call(request),
+                                    future: inner.call(request),
                                     metadata: None,
                                 }
                             } else {
                                 State::Ready {
                                     response: MiddlewareResponse::Error(request, error),
+                                    factory,
                                 }
                             }
                         },
                         Ok(decision) => {
-                            let policy_decision = PolicyDecision::new(Arc::clone(&this.config.policy_name), decision);
-                            let metadata = ResponseMetadata::new(policy_decision, this.config.rate_limit_fields);
+                            let policy_decision = PolicyDecision::new(Arc::clone(&config.policy_name), decision);
+                            let metadata = ResponseMetadata::new(policy_decision, config.rate_limit_fields);
                             if decision.is_rate_limited() {
                                 State::Ready {
                                     response: MiddlewareResponse::RateLimited(request, metadata),
+                                    factory,
                                 }
                             } else {
                                 let mut request = request;
                                 append_context(&mut request, &metadata);
                                 State::Inner {
-                                    future: this.inner.call(request),
+                                    future: inner.call(request),
                                     metadata: Some(metadata),
                                 }
                             }
@@ -174,10 +174,12 @@ where
                     return Poll::Ready(result.map(|response| append_inner_response_headers(response, metadata)));
                 },
                 StateProj::Ready { .. } => {
-                    let StateProjReplace::Ready { response } = this.state.as_mut().project_replace(State::Done) else {
+                    let StateProjReplace::Ready { response, factory } =
+                        this.state.as_mut().project_replace(State::Done)
+                    else {
                         unreachable!("rate-limit future state changed while returning response")
                     };
-                    return Poll::Ready(Ok(response.finalize(this.factory)));
+                    return Poll::Ready(Ok(response.finalize(&factory)));
                 },
                 StateProj::Done { .. } => panic!("rate-limit response future polled after completion"),
             }

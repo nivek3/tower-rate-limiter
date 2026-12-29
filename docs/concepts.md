@@ -149,10 +149,14 @@ fields are appended in composition order.
 
 ## Tower readiness
 
-`RateLimit` implements `Service` when its wrapped Service implements `Clone`. During
-`RateLimit::call`, the middleware replaces the wrapped Service with a clone and moves the exact
-instance observed ready into `ResponseFuture`. Key extraction begins in the outer call, policy
-charging runs while the response Future is polled, and `Inner::call` runs only
-after the request is allowed. This preserves Tower's readiness contract while leaving the middleware
-ready for a later request. Application code should still apply timeouts and load-shedding at the
-appropriate service boundaries.
+`RateLimit` requires a `Clone` inner service and delegates `poll_ready` to it. For a skipped
+request, `RateLimit::call` immediately calls that same ready instance without cloning it.
+
+For other requests, `RateLimit::call` leaves a clone for the next `poll_ready` and extracts the
+key. A key error releases the ready instance immediately. Otherwise, `ResponseFuture` holds
+the instance while polling the policy check. The middleware calls that instance if the policy
+allows the request or fails open. Cancelling the pending check drops the instance.
+
+On quota rejection or a fail-closed error, the middleware drops the ready instance before
+building the response. Retaining the completed future does not hold this reservation.
+Applications should still apply timeouts and load shedding at the appropriate service boundaries.

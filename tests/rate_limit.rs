@@ -610,7 +610,7 @@ fn field_revisions_and_rounding_are_preserved() {
 #[derive(Debug)]
 struct ReadinessService {
     id: usize,
-    next_id: Arc<AtomicUsize>,
+    clones: Arc<AtomicUsize>,
     events: ReadinessEvents,
 }
 
@@ -622,7 +622,7 @@ impl ReadinessService {
         (
             Self {
                 id: 0,
-                next_id: Arc::new(AtomicUsize::new(1)),
+                clones: Arc::new(AtomicUsize::new(0)),
                 events: events.clone(),
             },
             events,
@@ -632,8 +632,8 @@ impl ReadinessService {
 impl Clone for ReadinessService {
     fn clone(&self) -> Self {
         Self {
-            id: self.next_id.fetch_add(1, Ordering::Relaxed),
-            next_id: self.next_id.clone(),
+            id: self.clones.fetch_add(1, Ordering::Relaxed) + 1,
+            clones: self.clones.clone(),
             events: self.events.clone(),
         }
     }
@@ -662,6 +662,23 @@ fn allowed_request_uses_the_inner_instance_reserved_by_poll_ready() {
         StatusCode::OK
     );
     assert_eq!(*events.lock().expect("events"), vec![(0, "ready"), (0, "call")]);
+}
+
+#[test]
+fn skipped_request_calls_the_ready_inner_immediately_without_cloning_it() {
+    let (inner, events) = ReadinessService::new();
+    let mut service = RateLimitLayer::builder(FailingKey)
+        .with_policy(FailingPolicy)
+        .skip(|_| true)
+        .build()
+        .expect("layer")
+        .layer(inner);
+    let mut cx = Context::from_waker(Waker::noop());
+    assert!(matches!(service.poll_ready(&mut cx), Poll::Ready(Ok(()))));
+    let future = service.call(request());
+    assert_eq!(*events.lock().expect("events"), vec![(0, "ready"), (0, "call")]);
+    assert_eq!(service.get_ref().clones.load(Ordering::Relaxed), 0);
+    assert_eq!(block_on(future).expect("response").status(), StatusCode::OK);
 }
 
 #[derive(Clone)]
@@ -1008,21 +1025,20 @@ fn unavailable_responses_do_not_claim_quota_metadata() {
 }
 
 #[test]
-fn rejected_request_drops_the_reserved_inner_without_calling_it() {
+fn rejection_releases_the_reserved_inner_even_if_the_completed_future_is_retained() {
     let calls = Arc::new(AtomicUsize::new(0));
     let drops = Arc::new(AtomicUsize::new(0));
     let inner = DropTrackingService {
         calls: Arc::clone(&calls),
         drops: Arc::clone(&drops),
     };
-    let policy = FixedWindow::new(FakeStore::default(), 0, Duration::from_secs(60)).expect("valid policy");
-    let mut service = RateLimitLayer::builder(StaticKey("caller"))
-        .with_policy(policy)
-        .build()
-        .expect("valid layer")
-        .layer(inner);
+    let mut service = layer(FakeStore::default(), 0).layer(inner);
+    let mut cx = Context::from_waker(Waker::noop());
+    assert!(matches!(service.poll_ready(&mut cx), Poll::Ready(Ok(()))));
+    let mut future = pin!(service.call(request()));
+    let response = block_on(future.as_mut()).expect("response");
 
-    assert_eq!(call_status(&mut service), StatusCode::TOO_MANY_REQUESTS);
+    assert_eq!(response.status(), StatusCode::TOO_MANY_REQUESTS);
     assert_eq!(calls.load(Ordering::Relaxed), 0);
     assert_eq!(drops.load(Ordering::Relaxed), 1);
 }

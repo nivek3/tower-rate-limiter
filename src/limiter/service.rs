@@ -60,31 +60,19 @@ where
     }
 
     fn call(&mut self, request: Request<ReqBody>) -> Self::Future {
+        let (skip, request) = check_skip_predicate(self.config.skip_predicate.as_ref(), request);
+        if skip {
+            return ResponseFuture::skipped(self.inner.call(request));
+        }
+
+        // Keep the ready instance for the policy check, leaving a clone for the next poll_ready.
         let replacement = self.inner.clone();
         let inner = std::mem::replace(&mut self.inner, replacement);
-
-        let request = match check_skip_predicate(self.config.skip_predicate.as_ref(), request) {
-            (true, request) => {
-                return ResponseFuture::skipped(
-                    request,
-                    inner,
-                    Arc::clone(&self.config),
-                    self.response_factory.clone(),
-                );
-            },
-            (false, request) => request,
-        };
-
         let client_key = match self.key_extractor.extract(&request) {
             Ok(key) => key,
             Err(error) => {
-                return ResponseFuture::error(
-                    request,
-                    error,
-                    inner,
-                    Arc::clone(&self.config),
-                    self.response_factory.clone(),
-                );
+                drop(inner);
+                return ResponseFuture::error(request, error, self.response_factory.clone());
             },
         };
 
