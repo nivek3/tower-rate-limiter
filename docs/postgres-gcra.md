@@ -89,21 +89,19 @@ automatically. Schedule a bounded cleanup job under your operational ownership, 
 repeatedly deleting expired rows in small batches during off-peak periods. Grant that job `DELETE`
 separately when the runtime principal does not have it.
 
-One concurrency-safe batch shape is:
+This concurrency-safe batch applies only to the single ordinary table created by the migration
+and uses `ctid` only within this statement.
 
 ```sql
-WITH expired AS (
-    SELECT namespace, client_key
-    FROM tower_rate_limiter_gcra_v1.state
+DELETE FROM ONLY tower_rate_limiter_gcra_v1.state
+WHERE ctid IN (
+    SELECT ctid
+    FROM ONLY tower_rate_limiter_gcra_v1.state
     WHERE expires_at <= statement_timestamp()
     ORDER BY expires_at
     LIMIT 1000
     FOR UPDATE SKIP LOCKED
-)
-DELETE FROM tower_rate_limiter_gcra_v1.state AS state
-USING expired
-WHERE state.namespace = expired.namespace
-  AND state.client_key = expired.client_key;
+);
 ```
 
 `statement_timestamp()` fixes the cutoff for each batch so the expiry condition can use an index
